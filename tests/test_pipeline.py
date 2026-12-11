@@ -1,0 +1,61 @@
+import json
+
+from trawl.llm import OfflineClient
+from trawl.pipeline import RunConfig, run
+from trawl.planner import make_plan
+
+
+class FakeLLM:
+    """Deterministic scripted model for pipeline tests."""
+
+    model = "fake"
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    def complete(self, system: str, user: str, max_tokens: int = 4096) -> str:
+        self.calls.append(system[:40])
+        if "planning stage" in system:
+            return json.dumps(
+                {
+                    "sub_questions": [{"question": "what is rope", "rationale": "core"}],
+                    "success_criteria": ["cite evidence"],
+                }
+            )
+        if "analysis stage" in system:
+            return json.dumps(
+                {
+                    "landscape": "small landscape",
+                    "algorithm": "scale positions",
+                    "results": "",
+                    "limitations": "",
+                    "contradictions": [],
+                    "decisions": [
+                        {"topic": "scaling", "decision": "use rope", "alternatives": [],
+                         "rationale": "cheap", "evidence_ids": []}
+                    ],
+                    "gaps": [],
+                }
+            )
+        return "A grounded section with no fake citations [Edeadbeef00]."
+
+
+def test_planner_falls_back_on_garbage():
+    plan = make_plan("anything", OfflineClient())
+    assert len(plan.sub_questions) >= 3
+
+
+def test_pipeline_end_to_end_offline(tmp_path):
+    # Offline client + no network scouts: exercise the plumbing deterministically.
+    result = run(
+        "what is rope",
+        RunConfig(output_dir=tmp_path, sources=[], max_per_source=1),
+        llm=FakeLLM(),
+    )
+    assert (tmp_path / "paper.md").exists()
+    assert (tmp_path / "brief.md").exists()
+    assert (tmp_path / "evidence.json").exists()
+    assert (tmp_path / "report.md").exists()
+    assert len(result.decisions) == 1
+    assert "Edeadbeef00" not in result.paper
+    assert any("unknown citation" in p for p in result.problems)

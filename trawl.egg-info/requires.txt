@@ -1,0 +1,7 @@
+click>=8.1
+
+[dev]
+pytest>=8
+
+[pdf]
+pypdf>=4
