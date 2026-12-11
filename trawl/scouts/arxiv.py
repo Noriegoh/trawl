@@ -1,0 +1,43 @@
+"""arXiv scout: searches the arXiv Atom API and extracts abstract evidence."""
+
+from __future__ import annotations
+
+import urllib.parse
+import xml.etree.ElementTree as ET
+
+from ..records import Evidence, Source
+from . import ScoutContext, is_relevant, keywords, make_evidence, top_sentences, xml_get
+
+API = "http://export.arxiv.org/api/query"
+NS = {"a": "http://www.w3.org/2005/Atom"}
+
+
+def scout(question: str, ctx: ScoutContext) -> list[Evidence]:
+    terms = keywords(question)
+    # Anchor on the instruction's terms so generic sub-questions stay on topic.
+    gate = (ctx.anchor or terms)[:4]
+    if len(gate) >= 2:
+        query = urllib.parse.quote('all:"' + " ".join(gate[:2]) + '" AND all:' + gate[-1])
+    elif gate:
+        query = urllib.parse.quote(f"all:{gate[0]}")
+    else:
+        query = urllib.parse.quote(question)
+    url = f"{API}?search_query={query}&start=0&max_results={ctx.max_per_source * 4}&sortBy=relevance"
+    root = xml_get(url)
+    out: list[Evidence] = []
+    for entry in root.findall("a:entry", NS):
+        title = _text(entry.find("a:title", NS))
+        summary = _text(entry.find("a:summary", NS))
+        if not is_relevant(f"{title} {summary}", gate):
+            continue
+        link = _text(entry.find("a:id", NS))
+        authors = [a.findtext("a:name", default="", namespaces=NS) for a in entry.findall("a:author", NS)]
+        year = _text(entry.find("a:published", NS))[:4]
+        source = Source(url=link, title=title, kind="arxiv", authors=authors, year=year)
+        for sent in top_sentences(summary, terms, ctx.max_per_source):
+            out.append(make_evidence(source, sent, sent, topic=terms[0] if terms else "general"))
+    return out
+
+
+def _text(node: ET.Element | None) -> str:
+    return " ".join((node.text or "").split()) if node is not None else ""
