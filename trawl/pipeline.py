@@ -5,8 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .analyst import analyze, decisions_from
+from .analyst import analyze, decisions_from, follow_up_questions
 from .evidence import EvidenceStore
+from .handoff import build_handoff, save as save_handoff
 from .llm import LLMClient, get_client
 from .planner import make_plan
 from .records import Decision, ResearchPlan
@@ -22,6 +23,8 @@ class RunConfig:
     pdf_paths: list[Path] = field(default_factory=list)
     max_per_source: int = 3
     model: str | None = None
+    depth: int = 1  # 1 = single pass; >1 adds follow-up rounds driven by gaps
+    handoff: bool = True  # write handoff.json / handoff.md
 
 
 @dataclass
@@ -33,6 +36,9 @@ class RunResult:
     paper: str
     brief: str
     problems: list[str]
+    rounds: int = 1
+    follow_ups: list[str] = field(default_factory=list)
+    handoff_path: Path | None = None
 
 
 def run(instruction: str, config: RunConfig, llm: LLMClient | None = None) -> RunResult:
@@ -41,19 +47,42 @@ def run(instruction: str, config: RunConfig, llm: LLMClient | None = None) -> Ru
     out.mkdir(parents=True, exist_ok=True)
 
     plan = make_plan(instruction, llm)
-    (out / "plan.json").write_text(
-        _plan_json(plan), encoding="utf-8"
-    )
-
     scout = run_scouts(
         plan,
         enabled=config.sources,
         pdf_paths=config.pdf_paths,
         max_per_source=config.max_per_source,
     )
-    scout.store.save(out)
-
     analysis = analyze(plan, scout.store, llm)
+
+    follow_ups: list[str] = []
+    rounds = 1
+    while rounds < config.depth and _has_leads(analysis):
+        new_questions = follow_up_questions(
+            plan, analysis, scout.store, llm,
+            start_index=len(plan.sub_questions) + 1,
+        )
+        if not new_questions:
+            break
+        plan.sub_questions.extend(new_questions)
+        follow_ups.extend(q.question for q in new_questions)
+        deeper = run_scouts(
+            ResearchPlan(instruction, new_questions, plan.success_criteria),
+            enabled=config.sources,
+            pdf_paths=config.pdf_paths,
+            max_per_source=config.max_per_source,
+        )
+        for evidence in deeper.store:
+            scout.store.add(evidence)
+        scout.errors.extend(deeper.errors)
+        for name, count in deeper.per_source.items():
+            scout.per_source[name] = scout.per_source.get(name, 0) + count
+        rounds += 1
+        analysis = analyze(plan, scout.store, llm)
+
+    scout.store.save(out)
+    (out / "plan.json").write_text(_plan_json(plan), encoding="utf-8")
+
     decisions = decisions_from(analysis)
 
     paper, paper_problems = verify_text(write_paper(plan, analysis, scout.store, llm), scout.store)
@@ -65,13 +94,18 @@ def run(instruction: str, config: RunConfig, llm: LLMClient | None = None) -> Ru
     (out / "brief.md").write_text(brief, encoding="utf-8")
     (out / "analysis.md").write_text(_analysis_md(analysis), encoding="utf-8")
 
+    handoff_path = None
+    if config.handoff:
+        handoff_path = out / "handoff.json"
+        save_handoff(handoff_path, instruction, build_handoff(instruction, decisions, scout.store))
+
     problems = paper_problems + brief_problems
     uncited = uncited_claims(paper) + uncited_claims(brief)
     if uncited:
         problems.append(f"{uncited} uncited claim sentence(s) flagged")
 
     (out / "report.md").write_text(
-        _report(instruction, plan, scout, len(scout.store), decisions, problems),
+        _report(instruction, plan, scout, len(scout.store), decisions, problems, rounds, follow_ups),
         encoding="utf-8",
     )
 
@@ -83,7 +117,14 @@ def run(instruction: str, config: RunConfig, llm: LLMClient | None = None) -> Ru
         paper=paper,
         brief=brief,
         problems=problems,
+        rounds=rounds,
+        follow_ups=follow_ups,
+        handoff_path=handoff_path,
     )
+
+
+def _has_leads(analysis: dict) -> bool:
+    return bool(analysis.get("gaps") or analysis.get("contradictions"))
 
 
 def _plan_json(plan: ResearchPlan) -> str:
@@ -123,12 +164,15 @@ def _report(
     total: int,
     decisions: list[Decision],
     problems: list[str],
+    rounds: int = 1,
+    follow_ups: list[str] | None = None,
 ) -> str:
     lines = [
         "# trawl run report",
         "",
         f"**Instruction:** {instruction}",
         "",
+        f"- Research rounds: {rounds}",
         f"- Sub-questions: {len(plan.sub_questions)}",
         f"- Unique evidence: {total} (from {scout.store.source_count()} sources)",
         f"- Proposed decisions: {len(decisions)}",
@@ -136,6 +180,9 @@ def _report(
         "## Evidence per scout",
     ]
     lines += [f"- {name}: {count}" for name, count in sorted(scout.per_source.items())]
+    if follow_ups:
+        lines += ["", "## Follow-up questions"]
+        lines += [f"- {q}" for q in follow_ups]
     lines += ["", "## Scout errors"]
     lines += [f"- {e}" for e in scout.errors] or ["- none"]
     lines += ["", "## Verification"]

@@ -12,7 +12,7 @@ import re
 
 from .evidence import EvidenceStore
 from .llm import LLMClient
-from .records import Decision, ResearchPlan
+from .records import Decision, ResearchPlan, SubQuestion
 
 ANALYST_SYSTEM = """You are the analysis stage of a rigorous research agent.
 You receive a research plan and an evidence store. Every evidence item has
@@ -63,6 +63,7 @@ def decisions_from(analysis: dict) -> list[Decision]:
             continue
         out.append(
             Decision(
+                id=f"D{len(out) + 1}",
                 topic=d.get("topic", "general"),
                 decision=d["decision"],
                 alternatives=[a for a in d.get("alternatives", []) if isinstance(a, str)],
@@ -71,6 +72,81 @@ def decisions_from(analysis: dict) -> list[Decision]:
             )
         )
     return out
+
+
+FOLLOW_UP_SYSTEM = """You are the planning stage of a research agent running a follow-up round.
+You receive the instruction, the questions already asked, the current analysis
+(gaps, contradictions) and the evidence topics with their counts.
+Write up to {n} NEW research questions that would close the gaps or resolve
+contradictions. Do not repeat existing questions. Be specific and searchable.
+Return ONLY JSON: {{"sub_questions": [{{"question": "...", "rationale": "..."}}]}}"""
+
+
+def follow_up_questions(
+    plan: ResearchPlan,
+    analysis: dict,
+    store: EvidenceStore,
+    llm: LLMClient,
+    start_index: int,
+    limit: int = 3,
+) -> list[SubQuestion]:
+    """Generate targeted questions for the next research round."""
+    topics = {t: len(items) for t, items in store.by_topic().items()}
+    user = (
+        f"Instruction:\n{plan.instruction}\n\n"
+        "Already asked:\n"
+        + "\n".join(f"- {q.question}" for q in plan.sub_questions)
+        + f"\n\nGaps:\n{_bullets(analysis.get('gaps'))}"
+        + f"\n\nContradictions:\n{_bullets(analysis.get('contradictions'))}"
+        + "\n\nEvidence topics (count):\n"
+        + "\n".join(f"- {t}: {c}" for t, c in topics.items())
+    )
+    raw = llm.complete(FOLLOW_UP_SYSTEM.format(n=limit), user, max_tokens=800)
+    parsed = _parse_json(raw) or {}
+    candidates = [
+        (q["question"].strip(), q.get("rationale", ""))
+        for q in parsed.get("sub_questions", [])
+        if isinstance(q, dict) and q.get("question")
+    ]
+    if not candidates:
+        candidates = _fallback_follow_ups(analysis, topics, plan, limit)
+
+    seen = {q.question.lower() for q in plan.sub_questions}
+    out: list[SubQuestion] = []
+    for question, rationale in candidates:
+        if question.lower() in seen:
+            continue
+        seen.add(question.lower())
+        out.append(SubQuestion(f"Q{start_index + len(out)}", question, rationale))
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _fallback_follow_ups(
+    analysis: dict, topics: dict[str, int], plan: ResearchPlan, limit: int
+) -> list[tuple[str, str]]:
+    candidates: list[tuple[str, str]] = []
+    for gap in analysis.get("gaps") or []:
+        if isinstance(gap, str) and gap.strip():
+            candidates.append((f"Investigate: {gap.strip()}", "open gap"))
+    for contradiction in analysis.get("contradictions") or []:
+        if isinstance(contradiction, str) and contradiction.strip():
+            candidates.append((f"Resolve contradiction: {contradiction.strip()}", "conflicting evidence"))
+    for topic, count in sorted(topics.items(), key=lambda kv: kv[1]):
+        if count <= 1:
+            candidates.append((f"{topic} in depth", f"only {count} evidence item(s)"))
+    if not candidates:
+        candidates.append((f"{plan.instruction} - deeper technical details", "no gaps detected"))
+    return candidates[:limit]
+
+
+def _bullets(value) -> str:
+    if not value:
+        return "- none"
+    if isinstance(value, list):
+        return "\n".join(f"- {v}" for v in value)
+    return f"- {value}"
 
 
 def _questions(plan: ResearchPlan) -> str:

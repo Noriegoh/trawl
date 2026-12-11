@@ -62,3 +62,19 @@ class Decision:
     alternatives: list[str]
     rationale: str
     evidence_ids: list[str] = field(default_factory=list)
+    id: str = ""
+
+
+@dataclass
+class HandoffItem:
+    """A decision packaged for a human or an executing agent."""
+
+    id: str
+    topic: str
+    action: str
+    alternatives: list[str]
+    rationale: str
+    evidence: list[str]  # evidence IDs
+    sources: list[str]  # URLs backing the evidence
+    status: str = "proposed"  # proposed | approved | rejected | implemented
+    note: str = ""

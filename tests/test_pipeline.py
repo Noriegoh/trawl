@@ -10,19 +10,27 @@ class FakeLLM:
 
     model = "fake"
 
-    def __init__(self) -> None:
+    def __init__(self, gaps: bool = False) -> None:
         self.calls: list[str] = []
+        self.gaps = gaps
+        self.analyses = 0
 
     def complete(self, system: str, user: str, max_tokens: int = 4096) -> str:
         self.calls.append(system[:40])
-        if "planning stage" in system:
+        if "planning stage" in system and "follow-up round" not in system:
             return json.dumps(
                 {
                     "sub_questions": [{"question": "what is rope", "rationale": "core"}],
                     "success_criteria": ["cite evidence"],
                 }
             )
+        if "follow-up round" in system:
+            return json.dumps(
+                {"sub_questions": [{"question": "rope extrapolation limits", "rationale": "gap"}]}
+            )
         if "analysis stage" in system:
+            self.analyses += 1
+            gaps = ["extrapolation beyond training length"] if self.gaps and self.analyses == 1 else []
             return json.dumps(
                 {
                     "landscape": "small landscape",
@@ -34,7 +42,7 @@ class FakeLLM:
                         {"topic": "scaling", "decision": "use rope", "alternatives": [],
                          "rationale": "cheap", "evidence_ids": []}
                     ],
-                    "gaps": [],
+                    "gaps": gaps,
                 }
             )
         return "A grounded section with no fake citations [Edeadbeef00]."
@@ -59,3 +67,31 @@ def test_pipeline_end_to_end_offline(tmp_path):
     assert len(result.decisions) == 1
     assert "Edeadbeef00" not in result.paper
     assert any("unknown citation" in p for p in result.problems)
+    assert result.rounds == 1
+    assert (tmp_path / "handoff.json").exists()
+    assert (tmp_path / "handoff.md").exists()
+
+
+def test_dig_deeper_adds_a_round_when_gaps_exist(tmp_path):
+    llm = FakeLLM(gaps=True)
+    result = run(
+        "what is rope",
+        RunConfig(output_dir=tmp_path, sources=[], max_per_source=1, depth=3),
+        llm=llm,
+    )
+    # First analysis reports a gap -> one follow-up round; the second is clean.
+    assert result.rounds == 2
+    assert result.follow_ups == ["rope extrapolation limits"]
+    assert len(result.plan.sub_questions) == 2
+    assert llm.analyses == 2
+    assert "Follow-up questions" in (tmp_path / "report.md").read_text(encoding="utf-8")
+
+
+def test_no_handoff_flag_skips_files(tmp_path):
+    result = run(
+        "what is rope",
+        RunConfig(output_dir=tmp_path, sources=[], max_per_source=1, handoff=False),
+        llm=FakeLLM(),
+    )
+    assert result.handoff_path is None
+    assert not (tmp_path / "handoff.json").exists()

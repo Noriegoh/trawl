@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import re
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -23,9 +25,22 @@ class ScoutContext:
 
 
 def http_get(url: str, timeout: int = 20, ua: str = USER_AGENT) -> bytes:
+    """GET with retry/backoff for rate limits (429) and transient 5xx."""
     req = urllib.request.Request(url, headers={"User-Agent": ua})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return resp.read()
+    last: Exception | None = None
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return resp.read()
+        except urllib.error.HTTPError as exc:
+            if exc.code not in (429, 500, 502, 503):
+                raise
+            last = exc
+        except (urllib.error.URLError, TimeoutError) as exc:
+            last = exc
+        time.sleep(2 ** attempt)
+    assert last is not None
+    raise last
 
 
 def make_evidence(source: Source, claim: str, quote: str, topic: str) -> Evidence:
