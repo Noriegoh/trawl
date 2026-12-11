@@ -80,3 +80,10 @@ def test_explicit_remote_backend_requires_credentials(monkeypatch):
     monkeypatch.delenv("TRAWL_LLM_API_KEY", raising=False)
     with pytest.raises(RuntimeError, match="TRAWL_LLM_BASE_URL"):
         get_client(backend="subq")
+
+
+def test_auto_backend_never_falls_back_when_credentials_are_missing(monkeypatch):
+    monkeypatch.delenv("TRAWL_LLM_BASE_URL", raising=False)
+    monkeypatch.delenv("TRAWL_LLM_API_KEY", raising=False)
+    with pytest.raises(RuntimeError, match="no long-context model configured"):
+        get_client()

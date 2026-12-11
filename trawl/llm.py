@@ -2,8 +2,8 @@
 
 SubQ Savant is accessed with the same HTTP ``/responses`` interface; there
 is no SubQ-specific Python SDK dependency. Configure the endpoint and key via
-``TRAWL_LLM_BASE_URL`` and ``TRAWL_LLM_API_KEY``. OfflineClient is available
-for deterministic plumbing tests when no endpoint is configured.
+``TRAWL_LLM_BASE_URL`` and ``TRAWL_LLM_API_KEY``. A missing endpoint is an
+error; trawl never silently substitutes extraction or a shorter-context model.
 """
 
 from __future__ import annotations
@@ -71,42 +71,30 @@ def _response_text(data: dict) -> str:
     raise ValueError("Responses API response contained no output text")
 
 
-class OfflineClient:
-    """Extractive fallback used when no model endpoint is configured."""
-
-    model = "offline-extractive"
-
-    def complete(self, system: str, user: str, max_tokens: int = 4096) -> str:
-        lines = [ln for ln in user.splitlines() if ln.strip()]
-        bullets = [ln for ln in lines if ln.lstrip().startswith(("-", ">", "*"))]
-        chosen = bullets[:12] or lines[:12]
-        return "\n".join(chosen)[: max_tokens * 4]
-
-
 def _env(name: str) -> str:
     return os.environ.get(name, "").strip()
 
 
 def get_client(model: str | None = None, backend: str = "auto") -> LLMClient:
-    """Resolve backend: auto | subq | openai | offline.
+    """Resolve a Responses API endpoint; never downgrade to a local model.
 
     ``subq`` and ``openai`` both use the configured Responses API endpoint.
-    Explicit remote backends fail clearly if endpoint credentials are absent.
+    ``auto`` also uses that endpoint, and fails clearly if credentials are
+    absent. It does not choose an alternative model.
     """
     model = model or _env("TRAWL_LLM_MODEL") or "subq-savant-latest"
     base_url = _env("TRAWL_LLM_BASE_URL")
     api_key = _env("TRAWL_LLM_API_KEY")
 
-    if backend == "offline":
-        return OfflineClient()
     if backend not in ("auto", "subq", "openai"):
         raise ValueError(f"unknown model backend {backend!r}")
-    if backend in ("subq", "openai") and not (base_url and api_key):
+    if not (base_url and api_key):
+        if backend == "auto":
+            raise RuntimeError(
+                "no long-context model configured; set TRAWL_LLM_BASE_URL and "
+                "TRAWL_LLM_API_KEY (and TRAWL_LLM_MODEL if needed)"
+            )
         raise RuntimeError(
             f"backend {backend!r} needs TRAWL_LLM_BASE_URL and TRAWL_LLM_API_KEY"
         )
-    if base_url and api_key:
-        return ResponsesClient(base_url, api_key, model)
-    if backend == "auto":
-        return OfflineClient()
-    raise RuntimeError(f"backend {backend!r} is not configured")
+    return ResponsesClient(base_url, api_key, model)

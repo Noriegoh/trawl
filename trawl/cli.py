@@ -52,7 +52,7 @@ def main() -> None:
 @click.option("--max-pages", type=int, default=None, help="Max pages of the generated paper.")
 @click.option("--max-papers", type=int, default=None,
               help="Max full-text papers to include in the analysis context.")
-@click.option("--backend", type=click.Choice(["auto", "subq", "openai", "offline"]), default=None,
+@click.option("--backend", type=click.Choice(["auto", "subq", "openai"]), default=None,
               help="LLM backend (secrets come from env vars only).")
 def research(instruction: str | None, output: Path | None, sources: tuple[str, ...],
              pdfs: tuple[Path, ...], max_per_source: int | None, model: str | None,
@@ -125,8 +125,12 @@ def research(instruction: str | None, output: Path | None, sources: tuple[str, .
         preset_plan=preset_plan,
         backend=settings.backend,
     )
+    try:
+        llm = get_client(config.model, config.backend)
+    except RuntimeError as exc:
+        raise click.ClickException(str(exc)) from exc
     click.echo(f"output        : {out}")
-    result = run(instruction, config)
+    result = run(instruction, config, llm=llm)
     click.echo(f"rounds        : {result.rounds}")
     if result.follow_ups:
         click.echo(f"follow-ups    : {len(result.follow_ups)} questions")
@@ -273,7 +277,7 @@ def scouts() -> None:
     click.echo("semantic_scholar - no key (rate limited)")
     click.echo("github           - no key (rate limited; GITHUB_TOKEN recommended)")
     click.echo("web              - requires TAVILY_API_KEY (no keyless fallback)")
-    click.echo("pdf              - via --pdf; pypdf recommended for text extraction")
+    click.echo("pdf              - local/open-access PDF full text; uses pypdf")
 
 
 @main.command()

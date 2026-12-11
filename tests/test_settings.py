@@ -97,6 +97,8 @@ def test_invalid_values_are_rejected(tmp_path, monkeypatch):
         load_settings(cli={"depth": 9}, cwd=tmp_path)
     with pytest.raises(ValueError):
         load_settings(preset="nonexistent", cwd=tmp_path)
+    with pytest.raises(ValueError, match="backend"):
+        load_settings(cli={"backend": "offline"}, cwd=tmp_path)
 
 
 def test_init_writes_example_and_refuses_overwrite(tmp_path):

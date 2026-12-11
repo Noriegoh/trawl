@@ -129,8 +129,8 @@ def validate(settings: Settings) -> None:
         raise ValueError("depth must be between 1 and 5")
     if settings.max_per_source < 1:
         raise ValueError("max_per_source must be >= 1")
-    if settings.backend not in ("auto", "subq", "openai", "offline"):
-        raise ValueError("backend must be one of auto, subq, openai, offline")
+    if settings.backend not in ("auto", "subq", "openai"):
+        raise ValueError("backend must be one of auto, subq, openai")
     if (
         settings.max_sources < 0
         or settings.recency_years < 0

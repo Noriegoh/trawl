@@ -9,6 +9,31 @@ from trawl.records import Evidence, ResearchPlan, Source, SubQuestion
 from trawl.scouting import run_scouts
 
 
+class CliTestModel:
+    model = "test-responses"
+
+    def complete(self, system, user, max_tokens=4096):
+        if "analysis stage" in system:
+            return json.dumps(
+                {
+                    "landscape": "test",
+                    "algorithm": "test",
+                    "results": "",
+                    "limitations": "",
+                    "contradictions": [],
+                    "paper_analyses": [],
+                    "comparisons": [],
+                    "agreements": [],
+                    "disagreements": [],
+                    "non_comparable_results": [],
+                    "implementation_implications": [],
+                    "decisions": [],
+                    "gaps": [],
+                }
+            )
+        return "# Test output"
+
+
 def _ev(url: str, quote: str) -> Evidence:
     return Evidence(id="", claim=quote, quote=quote, source=Source(url=url, title="t", kind="web"))
 
@@ -69,6 +94,7 @@ def test_cli_dry_run_shows_resolved_config_without_network(tmp_path, monkeypatch
 
 def test_cli_task_file_with_plan_skips_planner_and_runs(tmp_path, monkeypatch):
     monkeypatch.delenv("APPDATA", raising=False)
+    monkeypatch.setattr("trawl.cli.get_client", lambda *_args, **_kwargs: CliTestModel())
     task = tmp_path / "task.json"
     task.write_text(
         json.dumps(
@@ -121,3 +147,18 @@ def test_cli_rejects_bad_config(tmp_path, monkeypatch):
     result = runner.invoke(main, ["research", "x", "--config", str(bad), "--dry-run"])
     assert result.exit_code != 0
     assert "depth must be between 1 and 5" in result.output
+
+
+def test_cli_research_requires_a_configured_long_context_model(tmp_path, monkeypatch):
+    monkeypatch.delenv("TRAWL_LLM_BASE_URL", raising=False)
+    monkeypatch.delenv("TRAWL_LLM_API_KEY", raising=False)
+    monkeypatch.setenv("APPDATA", str(tmp_path / "empty-user-config"))
+    monkeypatch.setattr("trawl.settings._find_project_config", lambda _cwd: None)
+    output = tmp_path / "should-not-exist"
+    result = CliRunner().invoke(
+        main,
+        ["research", "compare papers", "-o", str(output)],
+    )
+    assert result.exit_code != 0
+    assert "no long-context model configured" in result.output
+    assert not output.exists()

@@ -103,7 +103,7 @@ audience = "engineer"
 max_pages = 6
 
 [model]
-backend = "auto"   # auto | subq | openai | offline
+backend = "auto"   # auto | subq | openai (all use the Responses API)
 model = "subq-savant-latest"
 ```
 
@@ -164,8 +164,11 @@ $env:TRAWL_LLM_MODEL = "subq-savant-latest"
 The client sends `instructions`, `input`, and `max_output_tokens`, then reads
 the Responses API `output_text`. `backend = "subq"` and `backend = "openai"`
 both use this same Responses API adapter; no SubQ-specific Python SDK is
-required. `auto` selects it when endpoint credentials are present; otherwise
-the offline extractive backend is used for plumbing tests.
+required. `auto` requires endpoint credentials and fails before a run starts
+when they are missing. trawl does not substitute a local/extractive model:
+every production analysis run goes through the configured Responses API.
+Tests inject deterministic fake clients directly; those are not user-facing
+backends.
 
 Research-quality controls: query-term matching uses whole terms rather than
 substrings; each scout contributes at most one top-ranked evidence sentence

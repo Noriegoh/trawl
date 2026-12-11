@@ -1,6 +1,5 @@
 import json
 
-from trawl.llm import OfflineClient
 from trawl.pipeline import RunConfig, run
 from trawl.pipeline import _ground_analysis
 from trawl.planner import make_plan
@@ -53,12 +52,18 @@ class FakeLLM:
 
 
 def test_planner_falls_back_on_garbage():
-    plan = make_plan("anything", OfflineClient())
+    class GarbageLLM:
+        model = "test-garbage"
+
+        def complete(self, system, user, max_tokens=4096):
+            return "not json"
+
+    plan = make_plan("anything", GarbageLLM())
     assert len(plan.sub_questions) >= 3
 
 
-def test_pipeline_end_to_end_offline(tmp_path):
-    # Offline client + no network scouts: exercise the plumbing deterministically.
+def test_pipeline_end_to_end_with_injected_test_model(tmp_path):
+    # Inject a deterministic test model; production has no offline model backend.
     result = run(
         "what is rope",
         RunConfig(output_dir=tmp_path, sources=[], max_per_source=1),
