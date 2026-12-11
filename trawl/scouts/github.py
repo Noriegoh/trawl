@@ -19,7 +19,10 @@ def scout(question: str, ctx: ScoutContext) -> list[Evidence]:
         pass
     data = json_get(url)
     out: list[Evidence] = []
-    for repo in data.get("items", [])[: ctx.max_per_source]:
+    for repo in data.get("items", []):
+        remaining = ctx.max_per_source - len(out)
+        if remaining <= 0:
+            break
         readme = _readme(repo["full_name"], repo.get("default_branch", "main"))
         if not readme:
             continue
@@ -30,8 +33,8 @@ def scout(question: str, ctx: ScoutContext) -> list[Evidence]:
             authors=[repo["owner"]["login"]],
             year=(repo.get("updated_at") or "")[:4],
         )
-        for sent in top_sentences(readme, terms, ctx.max_per_source):
-            out.append(make_evidence(source, sent, sent, topic=terms[0] if terms else "general"))
+        for sent in top_sentences(readme, ctx.anchor or terms, 1):
+            out.append(make_evidence(source, sent, sent, topic=(ctx.anchor or terms or ["general"])[0]))
     return out
 
 

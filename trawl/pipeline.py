@@ -12,7 +12,7 @@ from .llm import LLMClient, get_client
 from .planner import make_plan
 from .records import Decision, ResearchPlan, SubQuestion
 from .scouting import ScoutReport, run_scouts
-from .verifier import uncited_claims, verify_text
+from .verifier import citation_support_issues, uncited_claims, verify_text
 from .writer import write_brief, write_paper
 
 
@@ -129,6 +129,8 @@ def run(instruction: str, config: RunConfig, llm: LLMClient | None = None) -> Ru
         save_handoff(handoff_path, instruction, build_handoff(instruction, decisions, scout.store))
 
     problems = paper_problems + brief_problems
+    problems.extend(citation_support_issues(paper, scout.store))
+    problems.extend(citation_support_issues(brief, scout.store))
     uncited = uncited_claims(paper) + uncited_claims(brief)
     if uncited:
         problems.append(f"{uncited} uncited claim sentence(s) flagged")
@@ -214,6 +216,8 @@ def _report(
         lines += [f"- {q}" for q in follow_ups]
     lines += ["", "## Scout errors"]
     lines += [f"- {e}" for e in scout.errors] or ["- none"]
-    lines += ["", "## Verification"]
-    lines += [f"- {p}" for p in problems] or ["- all citations resolved"]
+    lines += ["", "## Citation and grounding checks"]
+    lines += [f"- {p}" for p in problems] or [
+        "- no unknown citations, uncited long claims, or weak-overlap warnings detected"
+    ]
     return "\n".join(lines)

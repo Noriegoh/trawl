@@ -28,7 +28,7 @@ def _extract(data: bytes, source: Source, question: str, ctx: ScoutContext) -> l
     text = _pdf_text(data)
     terms = keywords(question)
     out: list[Evidence] = []
-    for sent in top_sentences(text, terms, ctx.max_per_source * 3):
+    for sent in top_sentences(text, ctx.anchor or terms, ctx.max_per_source):
         out.append(make_evidence(source, sent, sent, topic=terms[0] if terms else "general"))
     return out
 

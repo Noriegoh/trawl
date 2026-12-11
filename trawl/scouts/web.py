@@ -36,6 +36,9 @@ def scout(question: str, ctx: ScoutContext) -> list[Evidence]:
     query = " ".join((ctx.anchor or terms)[:5]) or question
     out: list[Evidence] = []
     for url, title in _tavily(query, api_key, ctx):
+        remaining = ctx.max_per_source - len(out)
+        if remaining <= 0:
+            break
         try:
             page = http_get(url, ua=BROWSER_UA).decode("utf-8", errors="replace")
         except Exception:
@@ -44,8 +47,8 @@ def scout(question: str, ctx: ScoutContext) -> list[Evidence]:
         if not is_relevant(f"{title} {text}", ctx.anchor or terms):
             continue
         source = Source(url=url, title=title, kind="web")
-        for sent in top_sentences(text, terms, ctx.max_per_source):
-            out.append(make_evidence(source, sent, sent, topic=terms[0] if terms else "general"))
+        for sent in top_sentences(text, ctx.anchor or terms, 1):
+            out.append(make_evidence(source, sent, sent, topic=(ctx.anchor or terms or ["general"])[0]))
     return out
 
 

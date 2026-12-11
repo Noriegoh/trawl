@@ -296,7 +296,7 @@ def doctor() -> None:
         click.echo(f"model backend: {client.model} ({type(client).__name__})")
     except RuntimeError as exc:
         click.echo(f"model backend: unavailable - {exc}")
-    for module in ("pypdf", "subq"):
+    for module in ("pypdf",):
         try:
             __import__(module)
             click.echo(f"{module}: installed")

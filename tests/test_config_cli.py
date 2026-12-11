@@ -44,7 +44,10 @@ def test_run_scouts_skips_network_when_no_scouts_enabled():
     assert report.store.allowed_domains == ["arxiv.org"]
 
 
-def test_cli_dry_run_shows_resolved_config_without_network(tmp_path):
+def test_cli_dry_run_shows_resolved_config_without_network(tmp_path, monkeypatch):
+    monkeypatch.setenv("APPDATA", str(tmp_path / "empty-user-config"))
+    monkeypatch.delenv("TRAWL_DEPTH", raising=False)
+    monkeypatch.setattr("trawl.settings._find_project_config", lambda _cwd: None)
     runner = CliRunner()
     result = runner.invoke(
         main,

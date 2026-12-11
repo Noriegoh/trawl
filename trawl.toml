@@ -1,0 +1,23 @@
+# trawl.toml - project research configuration
+[research]
+sources = ["arxiv", "wikipedia", "semantic_scholar", "github", "pdf"]
+depth = 1
+max_per_source = 3
+
+[constraints]
+max_sources = 100
+recency_years = 0
+allowed_domains = []
+exclude_domains = []
+must_include = []
+
+[output]
+dir = "runs"
+handoff = true
+audience = "engineer"
+max_pages = 6
+
+[model]
+backend = "auto"
+model = "subq-savant-latest"
+# credentials come from env vars: TRAWL_LLM_BASE_URL / TRAWL_LLM_API_KEY

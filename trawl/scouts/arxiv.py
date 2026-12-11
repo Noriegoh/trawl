@@ -25,6 +25,7 @@ def scout(question: str, ctx: ScoutContext) -> list[Evidence]:
     url = f"{API}?search_query={query}&start=0&max_results={ctx.max_per_source * 4}&sortBy=relevance"
     root = xml_get(url)
     out: list[Evidence] = []
+    scoring_terms = ctx.anchor or terms
     for entry in root.findall("a:entry", NS):
         title = _text(entry.find("a:title", NS))
         summary = _text(entry.find("a:summary", NS))
@@ -36,8 +37,11 @@ def scout(question: str, ctx: ScoutContext) -> list[Evidence]:
         if ctx.min_year() and year.isdigit() and int(year) < ctx.min_year():
             continue
         source = Source(url=link, title=title, kind="arxiv", authors=authors, year=year)
-        for sent in top_sentences(summary, terms, ctx.max_per_source):
-            out.append(make_evidence(source, sent, sent, topic=terms[0] if terms else "general"))
+        remaining = ctx.max_per_source - len(out)
+        if remaining <= 0:
+            break
+        for sent in top_sentences(summary, scoring_terms, 1):
+            out.append(make_evidence(source, sent, sent, topic=scoring_terms[0] if scoring_terms else "general"))
     return out
 
 

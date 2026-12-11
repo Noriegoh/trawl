@@ -1,13 +1,9 @@
-"""LLM access for the analyst and writer stages.
+"""Model access through the OpenAI-compatible Responses API.
 
-The SubQ Savant model is the intended long-context engine. Because the
-SubQ SDK is not guaranteed to be installed, backends are resolved in
-order and all satisfy the same ``LLMClient`` protocol:
-
-1. ``SubQClient``   - when the ``subq`` Python SDK is importable.
-2. ``OpenAIClient`` - any OpenAI-compatible endpoint, configured through
-   ``TRAWL_LLM_BASE_URL`` / ``TRAWL_LLM_API_KEY`` / ``TRAWL_LLM_MODEL``.
-3. ``OfflineClient`` - deterministic, extractive fallback for smoke runs.
+SubQ Savant is accessed with the same HTTP ``/responses`` interface; there
+is no SubQ-specific Python SDK dependency. Configure the endpoint and key via
+``TRAWL_LLM_BASE_URL`` and ``TRAWL_LLM_API_KEY``. OfflineClient is available
+for deterministic plumbing tests when no endpoint is configured.
 """
 
 from __future__ import annotations
@@ -24,8 +20,8 @@ class LLMClient(Protocol):
     def complete(self, system: str, user: str, max_tokens: int = 4096) -> str: ...
 
 
-class OpenAIClient:
-    """Minimal OpenAI-compatible chat client using only the stdlib."""
+class ResponsesClient:
+    """Minimal OpenAI-compatible Responses API client using only stdlib."""
 
     def __init__(self, base_url: str, api_key: str, model: str) -> None:
         self.base_url = base_url.rstrip("/")
@@ -35,14 +31,12 @@ class OpenAIClient:
     def complete(self, system: str, user: str, max_tokens: int = 4096) -> str:
         payload = {
             "model": self.model,
-            "max_tokens": max_tokens,
-            "messages": [
-                {"role": "system", "content": system},
-                {"role": "user", "content": user},
-            ],
+            "instructions": system,
+            "input": user,
+            "max_output_tokens": max_tokens,
         }
         req = urllib.request.Request(
-            f"{self.base_url}/chat/completions",
+            f"{self.base_url}/responses",
             data=json.dumps(payload).encode("utf-8"),
             headers={
                 "Content-Type": "application/json",
@@ -52,39 +46,33 @@ class OpenAIClient:
         )
         with urllib.request.urlopen(req, timeout=600) as resp:
             data = json.loads(resp.read().decode("utf-8"))
-        return data["choices"][0]["message"]["content"]
+        return _response_text(data)
 
 
-class SubQClient:
-    """Adapter over the SubQ SDK when it is installed."""
+def _response_text(data: dict) -> str:
+    """Extract text from Responses API output, including endpoints without output_text."""
+    output_text = data.get("output_text")
+    if isinstance(output_text, str) and output_text:
+        return output_text
 
-    def __init__(self, model: str) -> None:
-        import subq  # type: ignore[import-not-found]
-
-        self._subq = subq
-        self.model = model
-
-    def complete(self, system: str, user: str, max_tokens: int = 4096) -> str:
-        # The SDK surface is resolved lazily so the rest of trawl does not
-        # depend on it. Adjust here when the SubQ SDK API is finalized.
-        client = self._subq.Client()
-        resp = client.chat.completions.create(
-            model=self.model,
-            max_tokens=max_tokens,
-            messages=[
-                {"role": "system", "content": system},
-                {"role": "user", "content": user},
-            ],
-        )
-        return resp.choices[0].message.content
+    chunks: list[str] = []
+    for item in data.get("output", []):
+        if not isinstance(item, dict):
+            continue
+        for content in item.get("content", []):
+            if not isinstance(content, dict):
+                continue
+            if content.get("type") in ("output_text", "text") and isinstance(
+                content.get("text"), str
+            ):
+                chunks.append(content["text"])
+    if chunks:
+        return "".join(chunks)
+    raise ValueError("Responses API response contained no output text")
 
 
 class OfflineClient:
-    """Extractive fallback used when no model endpoint is configured.
-
-    It never invents text: it echoes the most relevant lines of the
-    evidence it is given, which keeps smoke runs grounded.
-    """
+    """Extractive fallback used when no model endpoint is configured."""
 
     model = "offline-extractive"
 
@@ -100,38 +88,25 @@ def _env(name: str) -> str:
 
 
 def get_client(model: str | None = None, backend: str = "auto") -> LLMClient:
-    """Resolve a backend. ``backend`` is auto | subq | openai | offline.
+    """Resolve backend: auto | subq | openai | offline.
 
-    ``auto`` prefers the SubQ SDK, then an OpenAI-compatible endpoint, then
-    the offline extractive client. An explicit choice raises when it is not
-    available instead of silently downgrading.
+    ``subq`` and ``openai`` both use the configured Responses API endpoint.
+    Explicit remote backends fail clearly if endpoint credentials are absent.
     """
     model = model or _env("TRAWL_LLM_MODEL") or "subq-savant-latest"
-    has_subq = _has_module("subq")
     base_url = _env("TRAWL_LLM_BASE_URL")
     api_key = _env("TRAWL_LLM_API_KEY")
 
-    if backend == "subq":
-        if not has_subq:
-            raise RuntimeError("backend 'subq' selected but the subq SDK is not installed")
-        return SubQClient(model)
-    if backend == "openai":
-        if not (base_url and api_key):
-            raise RuntimeError(
-                "backend 'openai' needs TRAWL_LLM_BASE_URL and TRAWL_LLM_API_KEY"
-            )
-        return OpenAIClient(base_url, api_key, model)
     if backend == "offline":
         return OfflineClient()
-
-    if has_subq:
-        return SubQClient(model)
+    if backend not in ("auto", "subq", "openai"):
+        raise ValueError(f"unknown model backend {backend!r}")
+    if backend in ("subq", "openai") and not (base_url and api_key):
+        raise RuntimeError(
+            f"backend {backend!r} needs TRAWL_LLM_BASE_URL and TRAWL_LLM_API_KEY"
+        )
     if base_url and api_key:
-        return OpenAIClient(base_url, api_key, model)
-    return OfflineClient()
-
-
-def _has_module(name: str) -> bool:
-    import importlib.util
-
-    return importlib.util.find_spec(name) is not None
+        return ResponsesClient(base_url, api_key, model)
+    if backend == "auto":
+        return OfflineClient()
+    raise RuntimeError(f"backend {backend!r} is not configured")

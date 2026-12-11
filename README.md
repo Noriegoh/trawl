@@ -7,7 +7,8 @@ writes a **paper** plus an **implementation brief** where every claim
 cites its source.
 
 The point is anti-slop: the writer can only use what the evidence store
-contains, and a verifier strips any citation that doesn't resolve.
+contains. A verifier strips unknown citations and reports uncited claims
+and citations with weak lexical overlap (a warning heuristic, not semantic proof).
 
 ## Pipeline
 
@@ -128,11 +129,28 @@ implements approved items. Use `--no-handoff` to skip it.
 
 ## Model backend
 
-The intended engine is SubQ Savant. Backends resolve in this order:
+The intended engine is SubQ Savant, called through its OpenAI-compatible
+Responses API (`POST /responses`). Configure it with:
 
-1. `subq` Python SDK, if installed.
-2. Any OpenAI-compatible endpoint via `TRAWL_LLM_BASE_URL`, `TRAWL_LLM_API_KEY`, `TRAWL_LLM_MODEL`.
-3. Offline extractive fallback (grounded, for smoke runs).
+```powershell
+$env:TRAWL_LLM_BASE_URL = "https://your-subq-endpoint/v1"
+$env:TRAWL_LLM_API_KEY = "..."
+$env:TRAWL_LLM_MODEL = "subq-savant-latest"
+```
+
+The client sends `instructions`, `input`, and `max_output_tokens`, then reads
+the Responses API `output_text`. `backend = "subq"` and `backend = "openai"`
+both use this same Responses API adapter; no SubQ-specific Python SDK is
+required. `auto` selects it when endpoint credentials are present; otherwise
+the offline extractive backend is used for plumbing tests.
+
+Research-quality controls: query-term matching uses whole terms rather than
+substrings; each scout contributes at most one top-ranked evidence sentence
+per result, improving source diversity; source-budget selection is stable
+across concurrent runs. `max_per_source` caps evidence items per scout and
+question. The final report also flags citations with little lexical overlap
+with their cited evidence; review these warnings because paraphrases can
+legitimately use different vocabulary.
 
 Optional keys: `TAVILY_API_KEY` (enables the web scout), `GITHUB_TOKEN` (higher GitHub rate limit).
 

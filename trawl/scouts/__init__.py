@@ -68,7 +68,17 @@ def sentences(text: str) -> list[str]:
 
 def relevance(text: str, terms: list[str]) -> int:
     low = text.lower()
-    return sum(1 for t in terms if t.lower() in low)
+    return sum(1 for term in dict.fromkeys(terms) if _term_pattern(term).search(low))
+
+
+def _term_pattern(term: str) -> re.Pattern[str]:
+    # Treat a hyphenated query term as equivalent to spaces, but don't match
+    # substrings (e.g. "rope" should not match "telescope").
+    parts = [re.escape(part) for part in re.split(r"[\s-]+", term.strip()) if part]
+    if not parts:
+        return re.compile(r"(?!)")
+    phrase = r"[\s-]+".join(parts)
+    return re.compile(rf"(?<![a-z0-9]){phrase}(?![a-z0-9])", re.IGNORECASE)
 
 
 def keywords(question: str) -> list[str]:
@@ -83,19 +93,25 @@ def keywords(question: str) -> list[str]:
     return [w for w in dict.fromkeys(words) if w not in stop][:8]
 
 
-def is_relevant(text: str, terms: list[str], min_hits: int = 2) -> bool:
-    """Gate a source before harvesting it: at least ``min_hits`` query terms
-    must appear in the text. Stops unrelated papers from entering the store."""
+def is_relevant(text: str, terms: list[str], min_hits: int | None = None) -> bool:
+    """Gate a source using exact-term overlap rather than substring matches."""
     if not terms:
         return True
-    return relevance(text, terms) >= min(min_hits, len(terms))
+    unique_terms = list(dict.fromkeys(terms))
+    if min_hits is None:
+        min_hits = min(len(unique_terms), max(2, (len(unique_terms) + 2) // 3))
+    return relevance(text, unique_terms) >= min(min_hits, len(unique_terms))
 
 
 def top_sentences(text: str, terms: list[str], limit: int) -> list[str]:
+    unique: dict[str, str] = {}
+    for sentence in sentences(text):
+        unique.setdefault(sentence.casefold(), sentence)
     scored = sorted(
-        sentences(text), key=lambda s: relevance(s, terms), reverse=True
+        unique.values(),
+        key=lambda sentence: (-relevance(sentence, terms), len(sentence)),
     )
-    return [s for s in scored[:limit] if relevance(s, terms) > 0]
+    return [sentence for sentence in scored if relevance(sentence, terms) > 0][:limit]
 
 
 def json_get(url: str) -> dict:

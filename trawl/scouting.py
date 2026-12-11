@@ -72,20 +72,28 @@ def run_scouts(
         for path in pdf_paths or []:
             jobs.append(("pdf", SubQuestion(sq.id, query, sq.rationale), None, path))
 
+    results: dict[int, list[Evidence] | Exception] = {}
     with ThreadPoolExecutor(max_workers=workers) as pool:
         futures = {
-            pool.submit(_run_one, name, sq.question, fn, path, ctx): (name, sq)
-            for name, sq, fn, path in jobs
+            pool.submit(_run_one, name, sq.question, fn, path, ctx): index
+            for index, (name, sq, fn, path) in enumerate(jobs)
         }
         for future in as_completed(futures):
-            name, sq = futures[future]
             try:
-                items = future.result()
+                results[futures[future]] = future.result()
             except Exception as exc:  # scout failures must not kill the run
-                report.errors.append(f"{name} [{sq.id}]: {exc}")
-                continue
-            added = sum(1 for item in items if store.add(item))
-            report.per_source[name] = report.per_source.get(name, 0) + added
+                results[futures[future]] = exc
+
+    # Commit results in job order, not network completion order. This keeps
+    # source-budget selection reproducible across runs.
+    for index, (name, sq, _, _) in enumerate(jobs):
+        result = results[index]
+        if isinstance(result, Exception):
+            report.errors.append(f"{name} [{sq.id}]: {result}")
+            continue
+        items = result
+        added = sum(1 for item in items if store.add(item))
+        report.per_source[name] = report.per_source.get(name, 0) + added
 
     report.errors.extend(ctx.errors)
     return report
@@ -95,9 +103,9 @@ def _run_one(
     name: str, question: str, fn: ScoutFn | None, path: Path | None, ctx: ScoutContext
 ) -> list[Evidence]:
     if path is not None:
-        return pdf_scout.scout_file(path, question, ctx)
+        return pdf_scout.scout_file(path, question, ctx)[: ctx.max_per_source]
     assert fn is not None
-    return fn(question, ctx)
+    return fn(question, ctx)[: ctx.max_per_source]
 
 
 def _seed(

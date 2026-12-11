@@ -15,7 +15,10 @@ def scout(question: str, ctx: ScoutContext) -> list[Evidence]:
     terms = keywords(question)
     search = json_get(SEARCH + urllib.parse.quote(" ".join(terms[:4]) or question))
     out: list[Evidence] = []
-    for hit in search.get("query", {}).get("search", [])[: ctx.max_per_source]:
+    for hit in search.get("query", {}).get("search", []):
+        remaining = ctx.max_per_source - len(out)
+        if remaining <= 0:
+            break
         title = hit["title"]
         page = json_get(SUMMARY + urllib.parse.quote(title.replace(" ", "_")))
         extract = page.get("extract", "")
@@ -23,6 +26,6 @@ def scout(question: str, ctx: ScoutContext) -> list[Evidence]:
         if not extract or not url:
             continue
         source = Source(url=url, title=title, kind="wikipedia")
-        for sent in top_sentences(extract, terms, ctx.max_per_source):
-            out.append(make_evidence(source, sent, sent, topic=terms[0] if terms else "general"))
+        for sent in top_sentences(extract, ctx.anchor or terms, 1):
+            out.append(make_evidence(source, sent, sent, topic=(ctx.anchor or terms or ["general"])[0]))
     return out

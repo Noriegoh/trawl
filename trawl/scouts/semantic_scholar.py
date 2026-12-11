@@ -18,6 +18,7 @@ def scout(question: str, ctx: ScoutContext) -> list[Evidence]:
     url = API.format(limit=ctx.max_per_source * 2) + urllib.parse.quote(" ".join(terms[:5]) or question)
     data = json_get(url)
     out: list[Evidence] = []
+    scoring_terms = ctx.anchor or terms
     for paper in data.get("data", []):
         abstract = paper.get("abstract") or ""
         link = paper.get("url") or ""
@@ -35,6 +36,9 @@ def scout(question: str, ctx: ScoutContext) -> list[Evidence]:
             authors=[a.get("name", "") for a in paper.get("authors", [])],
             year=str(paper.get("year") or ""),
         )
-        for sent in top_sentences(abstract, terms, ctx.max_per_source):
-            out.append(make_evidence(source, sent, sent, topic=terms[0] if terms else "general"))
+        remaining = ctx.max_per_source - len(out)
+        if remaining <= 0:
+            break
+        for sent in top_sentences(abstract, scoring_terms, 1):
+            out.append(make_evidence(source, sent, sent, topic=scoring_terms[0] if scoring_terms else "general"))
     return out
