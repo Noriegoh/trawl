@@ -1,4 +1,6 @@
 import json
+import io
+import urllib.error
 from pathlib import Path
 
 from click.testing import CliRunner
@@ -161,4 +163,29 @@ def test_cli_research_requires_a_configured_long_context_model(tmp_path, monkeyp
     )
     assert result.exit_code != 0
     assert "no long-context model configured" in result.output
+    assert not output.exists()
+
+
+def test_cli_turns_model_endpoint_404_into_actionable_error(tmp_path, monkeypatch):
+    monkeypatch.setenv("APPDATA", str(tmp_path / "empty-user-config"))
+    monkeypatch.setenv("TRAWL_LLM_BASE_URL", "https://subq.example/v1")
+    monkeypatch.setenv("TRAWL_LLM_API_KEY", "test-token")
+    monkeypatch.delenv("TRAWL_LLM_MODEL", raising=False)
+    monkeypatch.setattr("trawl.settings._find_project_config", lambda _cwd: None)
+
+    def not_found(request, timeout):
+        raise urllib.error.HTTPError(
+            request.full_url, 404, "Not Found", {}, io.BytesIO(b"")
+        )
+
+    monkeypatch.setattr("urllib.request.urlopen", not_found)
+    output = tmp_path / "failed-run"
+    result = CliRunner().invoke(
+        main,
+        ["research", "compare full-text papers", "-o", str(output)],
+    )
+    assert result.exit_code != 0
+    assert "Responses API returned HTTP 404" in result.output
+    assert "Check TRAWL_LLM_BASE_URL" in result.output
+    assert "Traceback" not in result.output
     assert not output.exists()

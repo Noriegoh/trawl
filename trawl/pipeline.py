@@ -56,7 +56,6 @@ class RunResult:
 def run(instruction: str, config: RunConfig, llm: LLMClient | None = None) -> RunResult:
     llm = llm or get_client(config.model, config.backend)
     out = config.output_dir
-    out.mkdir(parents=True, exist_ok=True)
 
     plan = (
         ResearchPlan(instruction, list(config.preset_plan), ["Every claim in the output cites evidence."])
@@ -134,6 +133,7 @@ def run(instruction: str, config: RunConfig, llm: LLMClient | None = None) -> Ru
         )
         analysis_problems.extend(round_problems)
 
+    out.mkdir(parents=True, exist_ok=True)
     scout.store.save(out)
     save_corpus(out, papers)
     (out / "plan.json").write_text(_plan_json(plan), encoding="utf-8")

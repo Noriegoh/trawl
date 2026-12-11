@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import urllib.error
 import urllib.request
 from typing import Protocol
 
@@ -20,11 +21,20 @@ class LLMClient(Protocol):
     def complete(self, system: str, user: str, max_tokens: int = 4096) -> str: ...
 
 
+class LLMError(RuntimeError):
+    """A configured model endpoint failed to complete a request."""
+
+
 class ResponsesClient:
     """Minimal OpenAI-compatible Responses API client using only stdlib."""
 
     def __init__(self, base_url: str, api_key: str, model: str) -> None:
         self.base_url = base_url.rstrip("/")
+        self.endpoint_url = (
+            self.base_url
+            if self.base_url.endswith("/responses")
+            else f"{self.base_url}/responses"
+        )
         self.api_key = api_key
         self.model = model
 
@@ -36,7 +46,7 @@ class ResponsesClient:
             "max_output_tokens": max_tokens,
         }
         req = urllib.request.Request(
-            f"{self.base_url}/responses",
+            self.endpoint_url,
             data=json.dumps(payload).encode("utf-8"),
             headers={
                 "Content-Type": "application/json",
@@ -44,9 +54,28 @@ class ResponsesClient:
             },
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=600) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        return _response_text(data)
+        try:
+            with urllib.request.urlopen(req, timeout=600) as resp:
+                body = resp.read().decode("utf-8")
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                raise LLMError(
+                    "Responses API returned HTTP 404. Check TRAWL_LLM_BASE_URL: "
+                    "use the API base (usually ending in /v1), or provide the "
+                    "full /responses URL. trawl sends POST to that Responses endpoint."
+                ) from exc
+            raise LLMError(
+                f"Responses API returned HTTP {exc.code} ({exc.reason}). "
+                "Check the endpoint, model name, and API access."
+            ) from exc
+        except (urllib.error.URLError, TimeoutError) as exc:
+            raise LLMError(f"Could not reach the Responses API: {exc}") from exc
+
+        try:
+            data = json.loads(body)
+            return _response_text(data)
+        except (json.JSONDecodeError, ValueError) as exc:
+            raise LLMError(f"Invalid Responses API response: {exc}") from exc
 
 
 def _response_text(data: dict) -> str:

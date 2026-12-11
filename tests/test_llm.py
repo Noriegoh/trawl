@@ -1,4 +1,6 @@
 import json
+import io
+import urllib.error
 
 import pytest
 
@@ -40,6 +42,31 @@ def test_responses_client_uses_responses_api_shape(monkeypatch):
         "max_output_tokens": 123,
     }
     assert seen["headers"]["Authorization"] == "Bearer secret"
+
+
+def test_responses_client_accepts_full_endpoint_without_duplicating_path(monkeypatch):
+    seen = {}
+
+    def fake_urlopen(request, timeout):
+        seen["url"] = request.full_url
+        return _Response({"output_text": "ok"})
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    client = ResponsesClient("https://subq.example/v1/responses", "secret", "model")
+    assert client.complete("sys", "input") == "ok"
+    assert seen["url"] == "https://subq.example/v1/responses"
+
+
+def test_responses_client_gives_actionable_404_error(monkeypatch):
+    def fake_urlopen(request, timeout):
+        raise urllib.error.HTTPError(
+            request.full_url, 404, "Not Found", {}, io.BytesIO(b"")
+        )
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    client = ResponsesClient("https://subq.example/v1", "secret", "model")
+    with pytest.raises(RuntimeError, match="HTTP 404.*TRAWL_LLM_BASE_URL"):
+        client.complete("sys", "input")
 
 
 def test_responses_client_extracts_text_from_output_items(monkeypatch):

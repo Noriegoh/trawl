@@ -8,7 +8,7 @@ import click
 
 from . import __version__
 from . import handoff as handoff_mod
-from .llm import get_client
+from .llm import LLMError, get_client
 from .pipeline import RunConfig, run
 from .planner import make_plan
 from .records import SubQuestion, now_iso
@@ -130,7 +130,10 @@ def research(instruction: str | None, output: Path | None, sources: tuple[str, .
     except RuntimeError as exc:
         raise click.ClickException(str(exc)) from exc
     click.echo(f"output        : {out}")
-    result = run(instruction, config, llm=llm)
+    try:
+        result = run(instruction, config, llm=llm)
+    except LLMError as exc:
+        raise click.ClickException(str(exc)) from exc
     click.echo(f"rounds        : {result.rounds}")
     if result.follow_ups:
         click.echo(f"follow-ups    : {len(result.follow_ups)} questions")
@@ -179,7 +182,10 @@ def _review_plan(
             client = get_client(settings.model or None, settings.backend)
         except RuntimeError as exc:
             raise click.ClickException(str(exc)) from exc
-        preset_plan = make_plan(instruction, client).sub_questions
+        try:
+            preset_plan = make_plan(instruction, client).sub_questions
+        except LLMError as exc:
+            raise click.ClickException(str(exc)) from exc
 
     numbered = [
         f"{i + 1}. {q.question}" for i, q in enumerate(preset_plan)

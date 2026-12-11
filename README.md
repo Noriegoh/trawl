@@ -161,6 +161,13 @@ $env:TRAWL_LLM_API_KEY = "..."
 $env:TRAWL_LLM_MODEL = "subq-savant-latest"
 ```
 
+`TRAWL_LLM_BASE_URL` can be either the API base (normally ending in `/v1`)
+or the full Responses endpoint ending in `/responses`. trawl appends
+`/responses` to a base URL, but does not append it twice when already present.
+If you see HTTP 404, verify the provider's exact Responses API path and use
+that as the base/full endpoint; a configured key alone does not confirm the
+URL is valid.
+
 The client sends `instructions`, `input`, and `max_output_tokens`, then reads
 the Responses API `output_text`. `backend = "subq"` and `backend = "openai"`
 both use this same Responses API adapter; no SubQ-specific Python SDK is
