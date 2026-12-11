@@ -10,7 +10,9 @@ from . import __version__
 from . import handoff as handoff_mod
 from .llm import get_client
 from .pipeline import RunConfig, run
-from .records import now_iso
+from .planner import make_plan
+from .records import SubQuestion, now_iso
+from .settings import PRESETS, describe, load_settings, task_instruction, task_plan, write_example
 
 
 @click.group()
@@ -20,35 +22,104 @@ def main() -> None:
 
 
 @main.command()
-@click.argument("instruction")
+@click.argument("instruction", required=False)
 @click.option("-o", "--output", "output", type=click.Path(path_type=Path), default=None,
               help="Output directory (default: runs/<timestamp>).")
 @click.option("-s", "--source", "sources", multiple=True,
               type=click.Choice(["arxiv", "wikipedia", "semantic_scholar", "github", "web"]),
-              help="Scout to enable (repeatable; default: all).")
+              help="Scout to enable (repeatable; overrides config).")
 @click.option("--pdf", "pdfs", multiple=True, type=click.Path(exists=True, path_type=Path),
               help="Local PDF to ingest (repeatable).")
-@click.option("-n", "--max-per-source", default=3, show_default=True,
+@click.option("-n", "--max-per-source", type=int, default=None,
               help="Max evidence items per source per question.")
 @click.option("-m", "--model", default=None, help="Model name for the LLM backend.")
-@click.option("-d", "--depth", default=1, show_default=True, type=click.IntRange(1, 5),
+@click.option("-d", "--depth", type=click.IntRange(1, 5), default=None,
               help="Research rounds; >1 digs into gaps and contradictions.")
 @click.option("--no-handoff", is_flag=True, help="Skip writing handoff.json / handoff.md.")
-def research(instruction: str, output: Path | None, sources: tuple[str, ...],
-             pdfs: tuple[Path, ...], max_per_source: int, model: str | None,
-             depth: int, no_handoff: bool) -> None:
-    """Run the full pipeline on INSTRUCTION."""
-    out = output or Path("runs") / now_iso().replace(":", "").replace("-", "")
+@click.option("--handoff/--handoff-off", "handoff_flag", default=None,
+              help="Force handoff output on/off, overriding config.")
+@click.option("--preset", type=click.Choice(sorted(PRESETS)), default=None,
+              help="quick | survey | deep - bundles depth, budgets and page limits.")
+@click.option("--config", "config_path", type=click.Path(exists=True, dir_okay=False, path_type=Path),
+              default=None, help="Explicit TOML config file (overrides trawl.toml).")
+@click.option("--task", "task_file", type=click.Path(exists=True, dir_okay=False, path_type=Path),
+              default=None, help="Agent task file (.json/.toml): {instruction, config, plan}.")
+@click.option("--dry-run", is_flag=True, help="Show the resolved config and planned questions; no network.")
+@click.option("--review", is_flag=True, help="Edit the plan interactively before running.")
+@click.option("--recency-years", type=int, default=None, help="Only sources from the last N years.")
+@click.option("--max-sources", type=int, default=None, help="Hard cap on unique sources (0 = unlimited).")
+@click.option("--audience", default=None, help="Reader of the paper (engineer, researcher, executive).")
+@click.option("--max-pages", type=int, default=None, help="Max pages of the generated paper.")
+@click.option("--backend", type=click.Choice(["auto", "subq", "openai", "offline"]), default=None,
+              help="LLM backend (secrets come from env vars only).")
+def research(instruction: str | None, output: Path | None, sources: tuple[str, ...],
+             pdfs: tuple[Path, ...], max_per_source: int | None, model: str | None,
+             depth: int | None, no_handoff: bool, handoff_flag: bool | None,
+             preset: str | None, config_path: Path | None, task_file: Path | None,
+             dry_run: bool, review: bool, recency_years: int | None, max_sources: int | None,
+             audience: str | None, max_pages: int | None, backend: str | None) -> None:
+    """Run the full pipeline on INSTRUCTION (or the instruction in --task)."""
+    if task_file and not instruction:
+        instruction = task_instruction(task_file)
+    if not instruction:
+        raise click.UsageError("INSTRUCTION is required (or provide --task with an instruction)")
+
+    cli_layer = {
+        "sources": list(sources) or None,
+        "max_per_source": max_per_source,
+        "model": model,
+        "depth": depth,
+        "handoff": False if no_handoff else handoff_flag,
+        "recency_years": recency_years,
+        "max_sources": max_sources,
+        "audience": audience,
+        "max_pages": max_pages,
+        "backend": backend,
+        "output": str(output) if output else None,
+    }
+    try:
+        settings = load_settings(
+            cli=cli_layer, config_path=config_path, preset=preset, task_file=task_file
+        )
+    except (ValueError, OSError) as exc:
+        raise click.ClickException(str(exc)) from exc
+
+    preset_plan = [
+        SubQuestion(q.get("id", f"Q{i + 1}"), q["question"], q.get("rationale", ""))
+        for i, q in enumerate(task_plan(task_file) if task_file else [])
+        if isinstance(q, dict) and q.get("question")
+    ]
+
+    if dry_run or review:
+        _show_plan(instruction, settings, preset_plan)
+        if dry_run:
+            return
+        plan = _review_plan(instruction, preset_plan, settings)
+        if plan is None:
+            raise click.Abort()
+        preset_plan = plan
+
+    out = Path(settings.output) if settings.output else (
+        Path("runs") / now_iso().replace(":", "").replace("-", "")
+    )
     config = RunConfig(
         output_dir=out,
-        sources=list(sources) or None,
+        sources=settings.sources,
         pdf_paths=list(pdfs),
-        max_per_source=max_per_source,
-        model=model,
-        depth=depth,
-        handoff=not no_handoff,
+        max_per_source=settings.max_per_source,
+        model=settings.model or None,
+        depth=settings.depth,
+        handoff=settings.handoff,
+        max_sources=settings.max_sources,
+        recency_years=settings.recency_years,
+        allowed_domains=settings.allowed_domains,
+        exclude_domains=settings.exclude_domains,
+        must_include=settings.must_include,
+        audience=settings.audience,
+        max_pages=settings.max_pages,
+        preset_plan=preset_plan,
+        backend=settings.backend,
     )
-    click.echo(f"model backend : {get_client(model).model}")
     click.echo(f"output        : {out}")
     result = run(instruction, config)
     click.echo(f"rounds        : {result.rounds}")
@@ -66,6 +137,60 @@ def research(instruction: str, output: Path | None, sources: tuple[str, ...],
     if result.handoff_path:
         click.echo(f"handoff       : {result.handoff_path}")
     click.echo("wrote         : paper.md, brief.md, analysis.md, evidence.*, report.md")
+
+
+def _show_plan(instruction: str, settings, preset_plan: list[SubQuestion]) -> None:
+    click.echo(f"instruction    : {instruction}")
+    click.echo(describe(settings))
+    try:
+        client = get_client(settings.model or None, settings.backend)
+        click.echo(f"backend        : {client.model} ({type(client).__name__})")
+    except RuntimeError as exc:
+        click.echo(f"backend        : unavailable - {exc}")
+    if preset_plan:
+        click.echo("plan           : (from task file)")
+        for q in preset_plan:
+            click.echo(f"  {q.id}: {q.question}")
+    else:
+        click.echo("plan           : generated by the planner at run time")
+
+
+def _review_plan(
+    instruction: str, preset_plan: list[SubQuestion], settings
+) -> list[SubQuestion] | None:
+    """Let the user edit the plan before the run. Returns None to abort.
+
+    With a task-file plan the questions are edited directly; otherwise the
+    planner drafts them first (one model call) and the edited plan skips it.
+    """
+    if not preset_plan:
+        try:
+            client = get_client(settings.model or None, settings.backend)
+        except RuntimeError as exc:
+            raise click.ClickException(str(exc)) from exc
+        preset_plan = make_plan(instruction, client).sub_questions
+
+    numbered = [
+        f"{i + 1}. {q.question}" for i, q in enumerate(preset_plan)
+    ]
+    edited = click.edit("\n".join(numbered), extension=".txt")
+    if edited is None:
+        click.echo("plan unchanged")
+        return preset_plan
+
+    seen: set[str] = set()
+    out: list[SubQuestion] = []
+    for line in edited.splitlines():
+        text = line.strip()
+        text = text.split(". ", 1)[1] if text[:2].rstrip(".").isdigit() and ". " in text else text
+        if not text or text.lower() in seen:
+            continue
+        seen.add(text.lower())
+        out.append(SubQuestion(f"Q{len(out) + 1}", text))
+    if not out:
+        click.echo("empty plan - aborting")
+        return None
+    return out
 
 
 @main.group()
@@ -145,10 +270,32 @@ def scouts() -> None:
 
 
 @main.command()
+@click.argument("path", type=click.Path(path_type=Path), default=Path("."))
+@click.option("--force", is_flag=True, help="Overwrite an existing trawl.toml.")
+def init(path: Path, force: bool) -> None:
+    """Scaffold a trawl.toml project config."""
+    try:
+        file = write_example(path, force=force)
+    except FileExistsError as exc:
+        raise click.ClickException(str(exc)) from exc
+    click.echo(f"wrote {file}")
+
+
+@main.command()
 def doctor() -> None:
-    """Show the resolved model backend and optional dependencies."""
-    client = get_client()
-    click.echo(f"model backend: {client.model} ({type(client).__name__})")
+    """Show the resolved model backend, config and optional dependencies."""
+    try:
+        settings = load_settings()
+        click.echo(describe(settings))
+    except (ValueError, OSError) as exc:
+        click.echo(f"config error: {exc}")
+        settings = None
+    try:
+        client = get_client(settings.model or None if settings else None,
+                            settings.backend if settings else "auto")
+        click.echo(f"model backend: {client.model} ({type(client).__name__})")
+    except RuntimeError as exc:
+        click.echo(f"model backend: unavailable - {exc}")
     for module in ("pypdf", "subq"):
         try:
             __import__(module)

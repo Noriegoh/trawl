@@ -99,19 +99,39 @@ def _env(name: str) -> str:
     return os.environ.get(name, "").strip()
 
 
-def get_client(model: str | None = None) -> LLMClient:
+def get_client(model: str | None = None, backend: str = "auto") -> LLMClient:
+    """Resolve a backend. ``backend`` is auto | subq | openai | offline.
+
+    ``auto`` prefers the SubQ SDK, then an OpenAI-compatible endpoint, then
+    the offline extractive client. An explicit choice raises when it is not
+    available instead of silently downgrading.
+    """
     model = model or _env("TRAWL_LLM_MODEL") or "subq-savant-latest"
-
-    try:
-        import subq  # type: ignore[import-not-found]  # noqa: F401
-
-        return SubQClient(model)
-    except ImportError:
-        pass
-
+    has_subq = _has_module("subq")
     base_url = _env("TRAWL_LLM_BASE_URL")
     api_key = _env("TRAWL_LLM_API_KEY")
+
+    if backend == "subq":
+        if not has_subq:
+            raise RuntimeError("backend 'subq' selected but the subq SDK is not installed")
+        return SubQClient(model)
+    if backend == "openai":
+        if not (base_url and api_key):
+            raise RuntimeError(
+                "backend 'openai' needs TRAWL_LLM_BASE_URL and TRAWL_LLM_API_KEY"
+            )
+        return OpenAIClient(base_url, api_key, model)
+    if backend == "offline":
+        return OfflineClient()
+
+    if has_subq:
+        return SubQClient(model)
     if base_url and api_key:
         return OpenAIClient(base_url, api_key, model)
-
     return OfflineClient()
+
+
+def _has_module(name: str) -> bool:
+    import importlib.util
+
+    return importlib.util.find_spec(name) is not None

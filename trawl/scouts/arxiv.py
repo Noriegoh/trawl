@@ -33,6 +33,8 @@ def scout(question: str, ctx: ScoutContext) -> list[Evidence]:
         link = _text(entry.find("a:id", NS))
         authors = [a.findtext("a:name", default="", namespaces=NS) for a in entry.findall("a:author", NS)]
         year = _text(entry.find("a:published", NS))[:4]
+        if ctx.min_year() and year.isdigit() and int(year) < ctx.min_year():
+            continue
         source = Source(url=link, title=title, kind="arxiv", authors=authors, year=year)
         for sent in top_sentences(summary, terms, ctx.max_per_source):
             out.append(make_evidence(source, sent, sent, topic=terms[0] if terms else "general"))

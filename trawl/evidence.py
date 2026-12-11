@@ -19,15 +19,36 @@ KIND_CREDIBILITY = {
 
 
 class EvidenceStore:
-    def __init__(self, items: list[Evidence] | None = None) -> None:
+    def __init__(
+        self,
+        items: list[Evidence] | None = None,
+        max_sources: int = 0,
+        allowed_domains: list[str] | None = None,
+        exclude_domains: list[str] | None = None,
+    ) -> None:
         self._items: dict[str, Evidence] = {}
+        self.max_sources = max_sources
+        self.allowed_domains = allowed_domains or []
+        self.exclude_domains = exclude_domains or []
         for item in items or []:
             self.add(item)
 
     def add(self, evidence: Evidence) -> bool:
-        """Add an evidence record. Returns False when it is a duplicate."""
-        key = Evidence.make_id(evidence.source.url, evidence.quote)
+        """Add an evidence record. Returns False when it is a duplicate,
+        excluded by domain policy, or over the source budget."""
+        url = evidence.source.url
+        if self.exclude_domains and _host_matches(url, self.exclude_domains):
+            return False
+        if self.allowed_domains and not _host_matches(url, self.allowed_domains):
+            return False
+        key = Evidence.make_id(url, evidence.quote)
         if key in self._items:
+            return False
+        if (
+            self.max_sources
+            and url not in {e.source.url for e in self._items.values()}
+            and self.source_count() >= self.max_sources
+        ):
             return False
         evidence.id = key
         self._items[key] = evidence
@@ -111,6 +132,13 @@ class EvidenceStore:
 
 
 _NEGATIONS = ("no ", "not ", "never", "fails", "worse", "doesn't", "cannot")
+
+
+def _host_matches(url: str, domains: list[str]) -> bool:
+    from urllib.parse import urlparse
+
+    host = (urlparse(url).hostname or "").lower()
+    return any(host == d.lower() or host.endswith("." + d.lower()) for d in domains)
 
 
 def _opposed(a: str, b: str) -> bool:

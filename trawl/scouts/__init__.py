@@ -10,6 +10,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from ..records import Evidence, Source
 from ..evidence import KIND_CREDIBILITY
@@ -21,7 +22,13 @@ USER_AGENT = "trawl/0.1 (research agent; +https://github.com)"
 class ScoutContext:
     max_per_source: int = 3
     anchor: list[str] = field(default_factory=list)
+    recency_years: int = 0  # 0 = any year
     errors: list[str] = field(default_factory=list)
+
+    def min_year(self) -> int:
+        if not self.recency_years:
+            return 0
+        return datetime.now().year - self.recency_years
 
 
 def http_get(url: str, timeout: int = 20, ua: str = USER_AGENT) -> bytes:

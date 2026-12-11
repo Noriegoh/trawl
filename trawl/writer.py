@@ -27,9 +27,18 @@ Sections: Goal, Algorithm summary, Decisions (with alternatives and why),
 Implementation steps, Parameters, Pitfalls, Validation plan."""
 
 
-def write_paper(plan: ResearchPlan, analysis: dict, store: EvidenceStore, llm: LLMClient) -> str:
+def write_paper(
+    plan: ResearchPlan,
+    analysis: dict,
+    store: EvidenceStore,
+    llm: LLMClient,
+    audience: str = "engineer",
+    max_pages: int = 6,
+) -> str:
     user = (
         f"Instruction:\n{plan.instruction}\n\n"
+        f"Audience: {audience}\n"
+        f"Length: at most {max_pages} pages of Markdown.\n\n"
         f"Analysis:\n{_analysis_md(analysis)}\n\n"
         f"Evidence:\n{store.to_markdown()}"
     )

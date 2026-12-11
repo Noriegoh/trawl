@@ -10,7 +10,7 @@ from .evidence import EvidenceStore
 from .handoff import build_handoff, save as save_handoff
 from .llm import LLMClient, get_client
 from .planner import make_plan
-from .records import Decision, ResearchPlan
+from .records import Decision, ResearchPlan, SubQuestion
 from .scouting import ScoutReport, run_scouts
 from .verifier import uncited_claims, verify_text
 from .writer import write_brief, write_paper
@@ -25,6 +25,15 @@ class RunConfig:
     model: str | None = None
     depth: int = 1  # 1 = single pass; >1 adds follow-up rounds driven by gaps
     handoff: bool = True  # write handoff.json / handoff.md
+    max_sources: int = 0  # 0 = unlimited
+    recency_years: int = 0  # 0 = any year
+    allowed_domains: list[str] = field(default_factory=list)
+    exclude_domains: list[str] = field(default_factory=list)
+    must_include: list[str] = field(default_factory=list)
+    audience: str = "engineer"
+    max_pages: int = 6
+    preset_plan: list[SubQuestion] = field(default_factory=list)  # skip the planner
+    backend: str = "auto"
 
 
 @dataclass
@@ -42,16 +51,25 @@ class RunResult:
 
 
 def run(instruction: str, config: RunConfig, llm: LLMClient | None = None) -> RunResult:
-    llm = llm or get_client(config.model)
+    llm = llm or get_client(config.model, config.backend)
     out = config.output_dir
     out.mkdir(parents=True, exist_ok=True)
 
-    plan = make_plan(instruction, llm)
+    plan = (
+        ResearchPlan(instruction, list(config.preset_plan), ["Every claim in the output cites evidence."])
+        if config.preset_plan
+        else make_plan(instruction, llm)
+    )
     scout = run_scouts(
         plan,
         enabled=config.sources,
         pdf_paths=config.pdf_paths,
         max_per_source=config.max_per_source,
+        max_sources=config.max_sources,
+        recency_years=config.recency_years,
+        allowed_domains=config.allowed_domains,
+        exclude_domains=config.exclude_domains,
+        must_include=config.must_include,
     )
     analysis = analyze(plan, scout.store, llm)
 
@@ -71,6 +89,11 @@ def run(instruction: str, config: RunConfig, llm: LLMClient | None = None) -> Ru
             enabled=config.sources,
             pdf_paths=config.pdf_paths,
             max_per_source=config.max_per_source,
+            max_sources=config.max_sources,
+            recency_years=config.recency_years,
+            allowed_domains=config.allowed_domains,
+            exclude_domains=config.exclude_domains,
+            must_include=config.must_include,
         )
         for evidence in deeper.store:
             scout.store.add(evidence)
@@ -85,7 +108,13 @@ def run(instruction: str, config: RunConfig, llm: LLMClient | None = None) -> Ru
 
     decisions = decisions_from(analysis)
 
-    paper, paper_problems = verify_text(write_paper(plan, analysis, scout.store, llm), scout.store)
+    paper, paper_problems = verify_text(
+        write_paper(
+            plan, analysis, scout.store, llm,
+            audience=config.audience, max_pages=config.max_pages,
+        ),
+        scout.store,
+    )
     brief, brief_problems = verify_text(
         write_brief(plan, analysis, decisions, scout.store, llm), scout.store
     )

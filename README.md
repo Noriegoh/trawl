@@ -46,6 +46,70 @@ trawl scouts
 
 Output goes to `runs/<timestamp>/` by default.
 
+## Configuration
+
+Settings are layered; the highest layer wins:
+
+```text
+preset  <  user config  <  project trawl.toml  <  --config file  <  --task file  <  env vars  <  CLI flags
+```
+
+- Project config: `trawl.toml`, found by walking up from the current directory to the git root. Scaffold one with `trawl init`.
+- User config: `%APPDATA%\trawl\config.toml` (override with `TRAWL_USER_CONFIG`).
+- Env vars map to fields: `TRAWL_SOURCES`, `TRAWL_DEPTH`, `TRAWL_HANDOFF`, `TRAWL_AUDIENCE`, ... (lists are comma-separated).
+- Secrets are **never** in config files: model credentials come from `TRAWL_LLM_BASE_URL` / `TRAWL_LLM_API_KEY`.
+
+```toml
+[research]
+sources = ["arxiv", "wikipedia", "semantic_scholar", "github", "pdf"]
+depth = 1
+max_per_source = 3
+
+[constraints]
+max_sources = 100
+recency_years = 0
+allowed_domains = []
+exclude_domains = []
+must_include = ["https://arxiv.org/abs/2406.09897"]
+
+[output]
+dir = "runs"
+handoff = true
+audience = "engineer"
+max_pages = 6
+
+[model]
+backend = "auto"   # auto | subq | openai | offline
+model = "subq-savant-latest"
+```
+
+### Directing the research
+
+```powershell
+trawl research "topic" --dry-run              # resolved config + backend, no network
+trawl research "topic" --review               # edit the generated plan before running
+trawl research "topic" --preset deep          # quick | survey | deep
+trawl research "topic" --recency-years 3 --max-sources 50 --audience executive
+```
+
+### For AI agents
+
+An agent can drive trawl with a task file instead of shell quoting:
+
+```json
+{
+  "instruction": "how does rope scaling affect long-context retrieval",
+  "config": {"sources": ["arxiv", "semantic_scholar"], "depth": 3, "handoff": true},
+  "plan": [{"id": "Q1", "question": "rope scaling factors"}, {"id": "Q2", "question": "retrieval benchmarks"}]
+}
+```
+
+```powershell
+trawl research --task task.json
+```
+
+`plan` is optional; when present it skips the planner. Pair with `trawl handoff list/approve/done` for the output side.
+
 ## Dig deeper
 
 `-d/--depth N` runs up to `N` research rounds. After each analysis, trawl reads

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -37,12 +38,26 @@ def run_scouts(
     pdf_paths: list[Path] | None = None,
     max_per_source: int = 3,
     workers: int = 6,
+    max_sources: int = 0,
+    recency_years: int = 0,
+    allowed_domains: list[str] | None = None,
+    exclude_domains: list[str] | None = None,
+    must_include: list[str] | None = None,
 ) -> ScoutReport:
-    enabled = enabled or list(SCOUTS)
+    if enabled is None:
+        enabled = list(SCOUTS)
     anchor = keywords(plan.instruction)
-    ctx = ScoutContext(max_per_source=max_per_source, anchor=anchor)
-    store = EvidenceStore()
+    ctx = ScoutContext(max_per_source=max_per_source, anchor=anchor, recency_years=recency_years)
+    store = EvidenceStore(
+        max_sources=max_sources,
+        allowed_domains=allowed_domains or [],
+        exclude_domains=exclude_domains or [],
+    )
     report = ScoutReport(store=store)
+
+    # Trusted seeds are fetched directly (PDF URLs or pages) before searching.
+    for seed in must_include or []:
+        _seed(seed, anchor, ctx, store, report)
 
     jobs: list[tuple[str, SubQuestion, ScoutFn | None, Path | None]] = []
     for sq in plan.sub_questions:
@@ -83,3 +98,35 @@ def _run_one(
         return pdf_scout.scout_file(path, question, ctx)
     assert fn is not None
     return fn(question, ctx)
+
+
+def _seed(
+    url: str, anchor: list[str], ctx: ScoutContext, store: EvidenceStore, report: ScoutReport
+) -> None:
+    """Fetch a trusted seed URL directly into the evidence store."""
+    question = " ".join(anchor)
+    try:
+        if url.lower().endswith(".pdf"):
+            items = pdf_scout.scout_url(url, question, ctx)
+        else:
+            items = _page_evidence(url, anchor, ctx)
+    except Exception as exc:  # a bad seed must not kill the run
+        report.errors.append(f"seed {url}: {exc}")
+        return
+    added = sum(1 for item in items if store.add(item))
+    report.per_source["seed"] = report.per_source.get("seed", 0) + added
+
+
+def _page_evidence(url: str, anchor: list[str], ctx: ScoutContext) -> list[Evidence]:
+    from .scouts import Source, http_get, is_relevant, make_evidence, top_sentences
+
+    page = http_get(url, timeout=60).decode("utf-8", errors="replace")
+    text = re.sub(r"(?is)<(script|style)[^>]*>.*?</\1>", " ", page)
+    text = re.sub(r"(?s)<[^>]+>", " ", text)
+    if not is_relevant(text, anchor):
+        return []
+    source = Source(url=url, title=url.rsplit("/", 1)[-1] or url, kind="web")
+    return [
+        make_evidence(source, sent, sent, topic=anchor[0] if anchor else "general")
+        for sent in top_sentences(text, anchor, ctx.max_per_source * 2)
+    ]

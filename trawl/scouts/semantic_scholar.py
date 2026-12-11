@@ -25,6 +25,9 @@ def scout(question: str, ctx: ScoutContext) -> list[Evidence]:
             continue
         if not is_relevant(f"{paper.get('title', '')} {abstract}", ctx.anchor or terms):
             continue
+        year = str(paper.get("year") or "")
+        if ctx.min_year() and year.isdigit() and int(year) < ctx.min_year():
+            continue
         source = Source(
             url=link,
             title=paper.get("title", ""),
