@@ -41,6 +41,22 @@ class CliTestModel:
                         "validation_plan": ["Review directly relevant primary papers."],
                         "integration_risks": [],
                         "unsupported_assumptions": [],
+                        "experiment_plan": {
+                            "baselines": ["test baseline"],
+                            "ablations": ["test ablation"],
+                            "metrics": ["test metric"],
+                            "datasets_or_inputs": ["test input"],
+                            "milestones": [
+                                {"phase": "test", "goal": "test", "exit_criteria": "test"}
+                            ],
+                            "acceptance_criteria": ["test criterion"],
+                            "compute_and_data_needs": ["test compute"],
+                        },
+                        "proposal_critique": {
+                            "weaknesses": ["test weakness"],
+                            "missing_evidence": ["test missing evidence"],
+                            "what_would_change_the_design": ["test result"],
+                        },
                     },
                 }
             )

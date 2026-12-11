@@ -29,9 +29,10 @@ make decisions, not a paper-by-paper abstract summary. Rules:
 Sections: Title, Executive summary, Research question, Paper-by-paper
 technical analysis, Comparative method analysis, Proposed integrated
 algorithm/system (including component provenance and integration risks),
-Results and comparability, Agreements and disagreements, Implementation
-implications, Limitations and evidence gaps, Validation plan, Open questions,
-References."""
+Experiment plan (baselines, ablations, metrics, milestones, acceptance
+criteria), Proposal critique, Results and comparability, Agreements and
+disagreements, Implementation implications, Limitations and evidence gaps,
+Open questions, References."""
 
 BRIEF_SYSTEM = """You are writing an implementation brief for an engineer
 (or an AI coding agent) who must act on the research. Rules:
@@ -42,7 +43,7 @@ BRIEF_SYSTEM = """You are writing an implementation brief for an engineer
   hypotheses and do not invent source support.
 Sections: Goal, Proposed system, Algorithm summary, Component provenance,
 Decisions (with alternatives and why), Implementation steps, Parameters,
-Integration risks, Validation plan, Open questions."""
+Integration risks, Experiment milestones, Acceptance criteria, Open questions."""
 
 
 def write_paper(

@@ -44,7 +44,7 @@ def _store_with_arxiv() -> EvidenceStore:
 
 
 def test_collect_papers_downloads_full_text_and_adds_page_grounded_evidence(monkeypatch):
-    monkeypatch.setattr("trawl.papers.http_get", lambda *_args, **_kwargs: b"fake pdf")
+    monkeypatch.setattr("trawl.papers.fetch_pdf", lambda *_args, **_kwargs: b"fake pdf")
     monkeypatch.setattr(pdf, "_pdf_pages", lambda _data: [PAGE_ONE, PAGE_TWO])
     store = _store_with_arxiv()
 
@@ -127,6 +127,22 @@ def test_analyst_receives_full_paper_text_and_page_evidence():
                         "validation_plan": ["Evaluate long-context retrieval."],
                         "integration_risks": [],
                         "unsupported_assumptions": [],
+                        "experiment_plan": {
+                            "baselines": ["test baseline"],
+                            "ablations": ["test ablation"],
+                            "metrics": ["test metric"],
+                            "datasets_or_inputs": ["test input"],
+                            "milestones": [
+                                {"phase": "test", "goal": "test", "exit_criteria": "test"}
+                            ],
+                            "acceptance_criteria": ["test criterion"],
+                            "compute_and_data_needs": ["test compute"],
+                        },
+                        "proposal_critique": {
+                            "weaknesses": ["test weakness"],
+                            "missing_evidence": ["test missing evidence"],
+                            "what_would_change_the_design": ["test result"],
+                        },
                     },
                 }
             )

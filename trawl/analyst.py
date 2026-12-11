@@ -32,6 +32,12 @@ Do the actual analysis, not a summary:
 - Then propose a coherent candidate algorithm/system. Combine methods only
   where their assumptions and interfaces are compatible. Explain adaptations
   as your synthesis, not as claims made by the papers.
+- Turn the proposal into an executable research plan: baselines, ablations,
+  metrics, inputs, phased milestones with exit criteria, and acceptance
+  criteria. A hypothesis is only useful when a concrete experiment could
+  falsify it.
+- Critique your own proposal: state its weakest assumptions, the evidence that
+  is missing, and what result would change the design.
 - Ground reported facts in the provided evidence IDs. Cite every proposal
   component's source_papers and evidence_ids. Label unsupported design choices
   as hypotheses and make them testable.
@@ -65,7 +71,13 @@ Return every key and the specified value types:
      "basis":"reported finding|cross-paper synthesis|hypothesis",
      "alternatives":["..."],"evidence_ids":["E..."]}],
    "testable_hypotheses":["..."],"validation_plan":["..."],
-   "integration_risks":["..."],"unsupported_assumptions":["..."]}}"""
+   "integration_risks":["..."],"unsupported_assumptions":["..."],
+   "experiment_plan":{"baselines":["..."],"ablations":["..."],"metrics":["..."],
+     "datasets_or_inputs":["..."],
+     "milestones":[{"phase":"...","goal":"...","exit_criteria":"..."}],
+     "acceptance_criteria":["..."],"compute_and_data_needs":["..."]},
+   "proposal_critique":{"weaknesses":["..."],"missing_evidence":["..."],
+     "what_would_change_the_design":["..."]}}}"""
 
 ANALYST_REPAIR_SYSTEM = ANALYST_SYSTEM + """
 
@@ -393,4 +405,33 @@ def _analysis_issues(
                 issues.append(f"research_proposal needs list field {key}")
         if isinstance(proposal.get("validation_plan"), list) and not proposal["validation_plan"]:
             issues.append("research_proposal needs a validation plan")
+        experiment = proposal.get("experiment_plan")
+        if not isinstance(experiment, dict):
+            issues.append("research_proposal needs an experiment_plan")
+        else:
+            for key in (
+                "baselines",
+                "ablations",
+                "metrics",
+                "datasets_or_inputs",
+                "milestones",
+                "acceptance_criteria",
+                "compute_and_data_needs",
+            ):
+                if not isinstance(experiment.get(key), list):
+                    issues.append(f"experiment_plan needs list field {key}")
+            for key in ("baselines", "metrics", "milestones", "acceptance_criteria"):
+                if isinstance(experiment.get(key), list) and not experiment[key]:
+                    issues.append(f"experiment_plan needs non-empty {key}")
+        critique = proposal.get("proposal_critique")
+        if not isinstance(critique, dict):
+            issues.append("research_proposal needs a proposal_critique")
+        else:
+            for key in (
+                "weaknesses",
+                "missing_evidence",
+                "what_would_change_the_design",
+            ):
+                if not isinstance(critique.get(key), list):
+                    issues.append(f"proposal_critique needs list field {key}")
     return issues

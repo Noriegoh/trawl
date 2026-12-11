@@ -62,7 +62,10 @@ page; up to `max_papers` documents are sent to the analyst, with at most
 120,000 extracted characters per paper. Truncation and abstract-only records
 are explicitly marked; trawl does not present an abstract as a full-text read.
 Invalid/truncated downloads are reported, and recoverable PDF parser warnings
-are recorded in the corpus/report instead of flooding the console.
+are recorded in the corpus/report instead of flooding the console. If a
+publisher blocks the default agent or serves an HTML landing page, trawl
+retries with a browser agent and follows a declared PDF link before falling
+back to the abstract.
 Scanned/image-only PDFs need OCR, which is not currently supported.
 
 The analyst is asked for paper-level method/assumption/experiment/results/
@@ -192,7 +195,7 @@ question. The final report also flags citations with little lexical overlap
 with their cited evidence; review these warnings because paraphrases can
 legitimately use different vocabulary.
 
-Optional keys: `TAVILY_API_KEY` (enables the web scout), `GITHUB_TOKEN` (higher GitHub rate limit).
+Optional keys: `TAVILY_API_KEY` (enables the web scout), `GITHUB_TOKEN` (higher GitHub rate limit), `S2_API_KEY` (higher Semantic Scholar rate limit).
 
 ## Tests
 

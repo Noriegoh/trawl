@@ -48,6 +48,23 @@ def _analysis(paper_id: str) -> dict:
             "validation_plan": ["Compare against a baseline."],
             "integration_risks": [],
             "unsupported_assumptions": [],
+            "experiment_plan": {
+                "baselines": ["A CPU reference implementation."],
+                "ablations": ["Remove the proposed optimization."],
+                "metrics": ["Runtime and numerical error."],
+                "datasets_or_inputs": ["A synthetic benchmark scene."],
+                "milestones": [
+                    {"phase": "prototype", "goal": "Reproduce the baseline.",
+                     "exit_criteria": "Baseline output is validated."}
+                ],
+                "acceptance_criteria": ["No worse error and lower runtime."],
+                "compute_and_data_needs": ["One GPU."],
+            },
+            "proposal_critique": {
+                "weaknesses": ["The evidence is from a different regime."],
+                "missing_evidence": ["A directly comparable paper was not found."],
+                "what_would_change_the_design": ["A paper with incompatible assumptions."],
+            },
         },
     }
 

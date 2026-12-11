@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .evidence import EvidenceStore
 from .records import PaperDocument, Source
-from .scouts import http_get
+from .scouts import fetch_pdf
 from .scouts import pdf as pdf_scout
 from .scouts import keywords
 
@@ -61,7 +61,7 @@ def collect_papers(
         paper = _abstract_only(source)
         if source.pdf_url:
             try:
-                data = http_get(source.pdf_url, timeout=60)
+                data = fetch_pdf(source.pdf_url, timeout=60)
                 paper = pdf_scout.read_document(
                     data,
                     source,
@@ -131,12 +131,21 @@ def to_markdown(papers: list[PaperDocument]) -> str:
 
 
 def _discovered_sources(store: EvidenceStore) -> list[Source]:
-    sources: dict[str, Source] = {}
+    """Unique papers, best first: open-access PDFs, then arXiv, then credibility."""
+    sources: dict[str, tuple[float, Source]] = {}
     for evidence in store:
         source = evidence.source
-        if source.kind in ("arxiv", "semantic_scholar"):
-            sources.setdefault(source.url, source)
-    return list(sources.values())
+        if source.kind not in ("arxiv", "semantic_scholar"):
+            continue
+        priority = (
+            (2.0 if source.pdf_url else 0.0)
+            + (1.0 if source.kind == "arxiv" else 0.0)
+            + evidence.credibility
+        )
+        current = sources.get(source.url)
+        if current is None or priority > current[0]:
+            sources[source.url] = (priority, source)
+    return [source for _, source in sorted(sources.values(), key=lambda item: -item[0])]
 
 
 def _abstract_only(source: Source) -> PaperDocument:

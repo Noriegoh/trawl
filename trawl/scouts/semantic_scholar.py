@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import urllib.parse
 from threading import Lock
 from time import monotonic, sleep
@@ -57,6 +58,8 @@ def scout(question: str, ctx: ScoutContext) -> list[Evidence]:
 
 def _rate_limited_json_get(url: str) -> dict:
     global _last_request_at
+    api_key = os.environ.get("S2_API_KEY", "").strip()
+    headers = {"x-api-key": api_key} if api_key else None
     with _REQUEST_LOCK:
         now = monotonic()
         if _last_request_at is not None:
@@ -64,4 +67,6 @@ def _rate_limited_json_get(url: str) -> dict:
             if wait > 0:
                 sleep(wait)
         _last_request_at = monotonic()
-        return json_get(url)
+        # Unauthenticated Graph API access is strictly rate limited; back off
+        # longer than the default before retrying a 429.
+        return json_get(url, headers=headers, backoff_base=5)
