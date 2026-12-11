@@ -2,9 +2,9 @@
 
 A grounded AI research agent. You give it an instruction; it scouts the
 internet, Wikipedia, arXiv, Semantic Scholar, GitHub and local PDFs,
-stores every claim as evidence, synthesizes with a long-context model, and
-writes a **paper** plus an **implementation brief** where every claim
-cites its source.
+fetches accessible full-text papers, analyzes them comparatively with a
+long-context model, and writes a **research report** plus an
+**implementation brief** with page-grounded evidence.
 
 The point is anti-slop: the writer can only use what the evidence store
 contains. A verifier strips unknown citations and reports uncited claims
@@ -29,14 +29,14 @@ flowchart LR
 ## Install
 
 ```powershell
-pip install -e ".[dev,pdf]"
+pip install -e ".[dev]"
 ```
 
 ## Use
 
 ```powershell
 trawl research "how do state-space models compare to transformers for long-context reasoning"
-trawl research "rope scaling in long-context attention" --pdf .\papers\rope.pdf -s arxiv -s semantic_scholar
+trawl research "rope scaling in long-context attention" --pdf .\papers\rope.pdf -s arxiv -s semantic_scholar --max-papers 8
 trawl research "mixture of experts routing" -d 3      # dig deeper: up to 3 rounds
 trawl handoff list .\runs\<run>\handoff.json          # review proposed decisions
 trawl handoff approve D2 --note "matches our constraints" --path .\runs\<run>\handoff.json
@@ -45,7 +45,30 @@ trawl doctor
 trawl scouts
 ```
 
-Output goes to `runs/<timestamp>/` by default.
+Output goes to `runs/<timestamp>/` by default:
+
+- `paper.md` - comparative research report; not a paper-by-paper abstract summary.
+- `analysis.md` / `analysis.json` - structured analyst output, including paper analyses and comparisons.
+- `papers.md` / `papers.json` - corpus manifest and extracted full text with page markers and access status.
+- `evidence.md` / `evidence.json` - cited claim passages; PDF-derived passages include page numbers.
+- `brief.md`, `handoff.*`, `plan.json`, and `report.md`.
+
+## Full-paper analysis
+
+When arXiv or Semantic Scholar returns a relevant paper, trawl attempts to
+download its PDF (Semantic Scholar only when it reports an open-access PDF).
+User-provided `--pdf` files are included first. PDF text is extracted page by
+page; up to `max_papers` documents are sent to the analyst, with at most
+120,000 extracted characters per paper. Truncation and abstract-only records
+are explicitly marked; trawl does not present an abstract as a full-text read.
+Scanned/image-only PDFs need OCR, which is not currently supported.
+
+The analyst is asked for paper-level method/assumption/experiment/results/
+limitations, cross-paper comparisons, agreements, disagreements, and
+non-comparable results. The writer uses that analysis for the final report.
+Page-grounded evidence passages are added to the evidence store so claims can
+cite the source and page. The lexical citation check is a warning heuristic,
+not proof that a citation semantically entails a claim.
 
 ## Configuration
 

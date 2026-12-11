@@ -6,18 +6,27 @@ is instructed to cite evidence IDs for every claim.
 
 from __future__ import annotations
 
+import json
+
 from .evidence import EvidenceStore
 from .llm import LLMClient
 from .records import Decision, ResearchPlan
 
 PAPER_SYSTEM = """You are the writing stage of a rigorous research agent.
-Write a concise, technical research paper in Markdown from the analysis
-provided. Rules:
+Write a technical comparative research report from the analysis provided.
+The goal is deep cross-paper analysis that helps an engineer or researcher
+make decisions, not a paper-by-paper abstract summary. Rules:
 - Every substantive claim MUST cite an evidence ID like [E12ab34cd56].
 - Never invent citations, numbers, or claims not in the analysis.
+- Distinguish each paper's reported results from cross-paper interpretation.
+- Explain methods, assumptions, experimental setups, and where comparisons
+  are not valid because the setups differ.
+- Surface disagreements and gaps explicitly; do not force a consensus.
 - Clearly mark open questions as "Open question".
-Sections: Title, Abstract, 1 Introduction, 2 Method, 3 Findings,
-4 Limitations & Contradictions, 5 Open Questions, References."""
+Sections: Title, Executive summary, Research question, Paper-by-paper
+technical analysis, Comparative method analysis, Results and comparability,
+Agreements and disagreements, Implementation implications, Limitations and
+evidence gaps, Open questions, References."""
 
 BRIEF_SYSTEM = """You are writing an implementation brief for an engineer
 (or an AI coding agent) who must act on the research. Rules:
@@ -62,12 +71,30 @@ def write_brief(
 
 
 def _analysis_md(analysis: dict) -> str:
-    keys = ("landscape", "algorithm", "results", "limitations", "gaps")
+    keys = (
+        "landscape",
+        "paper_analyses",
+        "comparisons",
+        "agreements",
+        "disagreements",
+        "non_comparable_results",
+        "implementation_implications",
+        "algorithm",
+        "results",
+        "limitations",
+        "gaps",
+    )
     parts = []
     for key in keys:
         value = analysis.get(key)
         if value:
-            parts.append(f"## {key}\n{value if isinstance(value, str) else _join(value)}")
+            if isinstance(value, (dict, list)) and (
+                isinstance(value, dict) or any(not isinstance(item, str) for item in value)
+            ):
+                rendered = f"```json\n{json.dumps(value, indent=2)}\n```"
+            else:
+                rendered = value if isinstance(value, str) else _join(value)
+            parts.append(f"## {key}\n{rendered}")
     contradictions = analysis.get("contradictions") or []
     if contradictions:
         parts.append(f"## contradictions\n{_join(contradictions)}")
@@ -88,5 +115,8 @@ def _decisions_md(decisions: list[Decision]) -> str:
 
 def _join(value) -> str:
     if isinstance(value, list):
-        return "\n".join(f"- {v}" for v in value)
+        return "\n".join(
+            f"- {item}" if isinstance(item, str) else f"- {item}"
+            for item in value
+        )
     return str(value)

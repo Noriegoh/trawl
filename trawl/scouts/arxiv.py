@@ -36,7 +36,16 @@ def scout(question: str, ctx: ScoutContext) -> list[Evidence]:
         year = _text(entry.find("a:published", NS))[:4]
         if ctx.min_year() and year.isdigit() and int(year) < ctx.min_year():
             continue
-        source = Source(url=link, title=title, kind="arxiv", authors=authors, year=year)
+        arxiv_id = link.rsplit("/", 1)[-1]
+        source = Source(
+            url=link,
+            title=title,
+            kind="arxiv",
+            authors=authors,
+            year=year,
+            snippet=summary,
+            pdf_url=f"https://arxiv.org/pdf/{arxiv_id}",
+        )
         remaining = ctx.max_per_source - len(out)
         if remaining <= 0:
             break

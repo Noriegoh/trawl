@@ -19,6 +19,7 @@ class Source:
     authors: list[str] = field(default_factory=list)
     year: str = ""
     snippet: str = ""
+    pdf_url: str = ""
 
 
 @dataclass
@@ -32,11 +33,32 @@ class Evidence:
     retrieved_at: str = field(default_factory=now_iso)
     credibility: float = 0.5  # 0..1, set by the scout heuristic
     topic: str = ""
+    page: int | None = None
 
     @staticmethod
     def make_id(url: str, quote: str) -> str:
         digest = hashlib.sha1(f"{url}\n{quote}".encode("utf-8")).hexdigest()
         return f"E{digest[:10]}"
+
+
+@dataclass
+class PaperDocument:
+    """A paper's available full text, kept separate from extracted evidence."""
+
+    id: str
+    source: Source
+    abstract: str
+    full_text: str
+    page_count: int
+    text_status: str  # full_text | abstract_only
+
+    @property
+    def pages(self) -> list[str]:
+        return [
+            part
+            for part in self.full_text.split("\n\f\n")
+            if part.strip()
+        ]
 
 
 @dataclass

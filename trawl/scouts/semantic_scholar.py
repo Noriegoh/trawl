@@ -9,7 +9,7 @@ from . import ScoutContext, is_relevant, json_get, keywords, make_evidence, top_
 
 API = (
     "https://api.semanticscholar.org/graph/v1/paper/search"
-    "?fields=title,abstract,url,authors,year,venue&limit={limit}&query="
+    "?fields=title,abstract,url,authors,year,venue,openAccessPdf&limit={limit}&query="
 )
 
 
@@ -35,6 +35,8 @@ def scout(question: str, ctx: ScoutContext) -> list[Evidence]:
             kind="semantic_scholar",
             authors=[a.get("name", "") for a in paper.get("authors", [])],
             year=str(paper.get("year") or ""),
+            snippet=abstract,
+            pdf_url=(paper.get("openAccessPdf") or {}).get("url", ""),
         )
         remaining = ctx.max_per_source - len(out)
         if remaining <= 0:

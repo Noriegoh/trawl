@@ -50,6 +50,8 @@ def main() -> None:
 @click.option("--max-sources", type=int, default=None, help="Hard cap on unique sources (0 = unlimited).")
 @click.option("--audience", default=None, help="Reader of the paper (engineer, researcher, executive).")
 @click.option("--max-pages", type=int, default=None, help="Max pages of the generated paper.")
+@click.option("--max-papers", type=int, default=None,
+              help="Max full-text papers to include in the analysis context.")
 @click.option("--backend", type=click.Choice(["auto", "subq", "openai", "offline"]), default=None,
               help="LLM backend (secrets come from env vars only).")
 def research(instruction: str | None, output: Path | None, sources: tuple[str, ...],
@@ -57,7 +59,8 @@ def research(instruction: str | None, output: Path | None, sources: tuple[str, .
              depth: int | None, no_handoff: bool, handoff_flag: bool | None,
              preset: str | None, config_path: Path | None, task_file: Path | None,
              dry_run: bool, review: bool, recency_years: int | None, max_sources: int | None,
-             audience: str | None, max_pages: int | None, backend: str | None) -> None:
+             audience: str | None, max_pages: int | None, max_papers: int | None,
+             backend: str | None) -> None:
     """Run the full pipeline on INSTRUCTION (or the instruction in --task)."""
     if task_file and not instruction:
         instruction = task_instruction(task_file)
@@ -74,6 +77,7 @@ def research(instruction: str | None, output: Path | None, sources: tuple[str, .
         "max_sources": max_sources,
         "audience": audience,
         "max_pages": max_pages,
+        "max_papers": max_papers,
         "backend": backend,
         "output": str(output) if output else None,
     }
@@ -117,6 +121,7 @@ def research(instruction: str | None, output: Path | None, sources: tuple[str, .
         must_include=settings.must_include,
         audience=settings.audience,
         max_pages=settings.max_pages,
+        max_papers=settings.max_papers,
         preset_plan=preset_plan,
         backend=settings.backend,
     )
@@ -136,7 +141,9 @@ def research(instruction: str | None, output: Path | None, sources: tuple[str, .
         click.echo(f"verification  : {len(result.problems)} problem(s) (see report.md)")
     if result.handoff_path:
         click.echo(f"handoff       : {result.handoff_path}")
-    click.echo("wrote         : paper.md, brief.md, analysis.md, evidence.*, report.md")
+    click.echo(
+        "wrote         : paper.md, brief.md, analysis.*, papers.*, evidence.*, report.md"
+    )
 
 
 def _show_plan(instruction: str, settings, preset_plan: list[SubQuestion]) -> None:

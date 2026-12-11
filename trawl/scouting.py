@@ -5,11 +5,10 @@ from __future__ import annotations
 import re
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Callable
 
 from .evidence import EvidenceStore
-from .records import Evidence, ResearchPlan, SubQuestion
+from .records import Evidence, PaperDocument, ResearchPlan, SubQuestion
 from .scouts import ScoutContext, keywords
 from .scouts import arxiv, github, semantic_scholar, web, wikipedia
 from .scouts import pdf as pdf_scout
@@ -30,12 +29,12 @@ class ScoutReport:
     store: EvidenceStore
     errors: list[str] = field(default_factory=list)
     per_source: dict[str, int] = field(default_factory=dict)
+    papers: list[PaperDocument] = field(default_factory=list)
 
 
 def run_scouts(
     plan: ResearchPlan,
     enabled: list[str] | None = None,
-    pdf_paths: list[Path] | None = None,
     max_per_source: int = 3,
     workers: int = 6,
     max_sources: int = 0,
@@ -59,7 +58,7 @@ def run_scouts(
     for seed in must_include or []:
         _seed(seed, anchor, ctx, store, report)
 
-    jobs: list[tuple[str, SubQuestion, ScoutFn | None, Path | None]] = []
+    jobs: list[tuple[str, SubQuestion, ScoutFn]] = []
     for sq in plan.sub_questions:
         # Anchor the search on the instruction unless the sub-question is
         # already on-topic (shares a term with it).
@@ -68,15 +67,13 @@ def run_scouts(
         for name in enabled:
             fn = SCOUTS.get(name)
             if fn:
-                jobs.append((name, SubQuestion(sq.id, query, sq.rationale), fn, None))
-        for path in pdf_paths or []:
-            jobs.append(("pdf", SubQuestion(sq.id, query, sq.rationale), None, path))
+                jobs.append((name, SubQuestion(sq.id, query, sq.rationale), fn))
 
     results: dict[int, list[Evidence] | Exception] = {}
     with ThreadPoolExecutor(max_workers=workers) as pool:
         futures = {
-            pool.submit(_run_one, name, sq.question, fn, path, ctx): index
-            for index, (name, sq, fn, path) in enumerate(jobs)
+            pool.submit(_run_one, name, sq.question, fn, ctx): index
+            for index, (name, sq, fn) in enumerate(jobs)
         }
         for future in as_completed(futures):
             try:
@@ -86,7 +83,7 @@ def run_scouts(
 
     # Commit results in job order, not network completion order. This keeps
     # source-budget selection reproducible across runs.
-    for index, (name, sq, _, _) in enumerate(jobs):
+    for index, (name, sq, _) in enumerate(jobs):
         result = results[index]
         if isinstance(result, Exception):
             report.errors.append(f"{name} [{sq.id}]: {result}")
@@ -99,12 +96,7 @@ def run_scouts(
     return report
 
 
-def _run_one(
-    name: str, question: str, fn: ScoutFn | None, path: Path | None, ctx: ScoutContext
-) -> list[Evidence]:
-    if path is not None:
-        return pdf_scout.scout_file(path, question, ctx)[: ctx.max_per_source]
-    assert fn is not None
+def _run_one(name: str, question: str, fn: ScoutFn, ctx: ScoutContext) -> list[Evidence]:
     return fn(question, ctx)[: ctx.max_per_source]
 
 

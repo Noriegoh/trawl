@@ -34,13 +34,14 @@ class Settings:
     must_include: list[str] = field(default_factory=list)
     audience: str = "engineer"
     max_pages: int = 6
+    max_papers: int = 8
     backend: str = "auto"
 
 
 PRESETS: dict[str, dict] = {
-    "quick": {"depth": 1, "max_per_source": 2, "max_sources": 40, "max_pages": 3},
-    "survey": {"depth": 2, "max_per_source": 4, "max_sources": 150, "max_pages": 8},
-    "deep": {"depth": 4, "max_per_source": 6, "max_sources": 400, "max_pages": 15},
+    "quick": {"depth": 1, "max_per_source": 2, "max_sources": 40, "max_pages": 3, "max_papers": 3},
+    "survey": {"depth": 2, "max_per_source": 4, "max_sources": 150, "max_pages": 8, "max_papers": 8},
+    "deep": {"depth": 4, "max_per_source": 6, "max_sources": 400, "max_pages": 15, "max_papers": 12},
 }
 
 _ENV_PREFIX = "TRAWL_"
@@ -58,6 +59,7 @@ _ENV_MAP = {
     "TRAWL_MUST_INCLUDE": "must_include",
     "TRAWL_AUDIENCE": "audience",
     "TRAWL_MAX_PAGES": "max_pages",
+    "TRAWL_MAX_PAPERS": "max_papers",
     "TRAWL_BACKEND": "backend",
 }
 
@@ -129,8 +131,15 @@ def validate(settings: Settings) -> None:
         raise ValueError("max_per_source must be >= 1")
     if settings.backend not in ("auto", "subq", "openai", "offline"):
         raise ValueError("backend must be one of auto, subq, openai, offline")
-    if settings.max_sources < 0 or settings.recency_years < 0 or settings.max_pages < 1:
-        raise ValueError("max_sources/recency_years must be >= 0 and max_pages >= 1")
+    if (
+        settings.max_sources < 0
+        or settings.recency_years < 0
+        or settings.max_pages < 1
+        or settings.max_papers < 1
+    ):
+        raise ValueError(
+            "max_sources/recency_years must be >= 0 and max_pages/max_papers >= 1"
+        )
 
 
 def describe(settings: Settings) -> str:
@@ -145,6 +154,7 @@ def describe(settings: Settings) -> str:
         f"must include   : {', '.join(settings.must_include) or 'none'}",
         f"audience       : {settings.audience}",
         f"max pages      : {settings.max_pages}",
+        f"max papers     : {settings.max_papers}",
         f"handoff        : {settings.handoff}",
         f"model          : {settings.model or '(default)'} ({settings.backend})",
     ]
@@ -170,6 +180,7 @@ dir = "runs"
 handoff = true
 audience = "engineer"
 max_pages = 6
+max_papers = 8
 
 [model]
 backend = "auto"
@@ -225,7 +236,9 @@ def _coerce(key: str, raw: str):
         return [part.strip() for part in raw.split(",") if part.strip()]
     if key == "handoff":
         return raw.strip().lower() in ("1", "true", "yes", "on")
-    if key in ("depth", "max_per_source", "max_sources", "recency_years", "max_pages"):
+    if key in (
+        "depth", "max_per_source", "max_sources", "recency_years", "max_pages", "max_papers"
+    ):
         return int(raw)
     return raw
 

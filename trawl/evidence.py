@@ -37,9 +37,10 @@ class EvidenceStore:
         """Add an evidence record. Returns False when it is a duplicate,
         excluded by domain policy, or over the source budget."""
         url = evidence.source.url
-        if self.exclude_domains and _host_matches(url, self.exclude_domains):
+        is_local_file = url.startswith("file://")
+        if not is_local_file and self.exclude_domains and _host_matches(url, self.exclude_domains):
             return False
-        if self.allowed_domains and not _host_matches(url, self.allowed_domains):
+        if not is_local_file and self.allowed_domains and not _host_matches(url, self.allowed_domains):
             return False
         key = Evidence.make_id(url, evidence.quote)
         if key in self._items:
@@ -93,12 +94,14 @@ class EvidenceStore:
         for topic, items in sorted(self.by_topic().items()):
             lines += [f"## {topic}", ""]
             for e in items:
-                lines += [
+                lines.extend([
                     f"- **{e.id}** ({e.source.kind}, credibility {e.credibility:.2f}) "
                     f"{e.claim}",
                     f"  > {e.quote}",
-                    f"  > - {e.source.title} - {e.source.url}",
-                ]
+                ])
+                if e.page is not None:
+                    lines.append(f"  > - page {e.page}")
+                lines.append(f"  > - {e.source.title} - {e.source.url}")
             lines.append("")
         return "\n".join(lines)
 
@@ -118,7 +121,9 @@ class EvidenceStore:
                         "kind": e.source.kind,
                         "authors": e.source.authors,
                         "year": e.source.year,
+                        "pdf_url": e.source.pdf_url,
                     },
+                    "page": e.page,
                 }
                 for e in self._items.values()
             ],

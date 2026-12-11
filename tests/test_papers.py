@@ -1,0 +1,156 @@
+import json
+from pathlib import Path
+
+from trawl.analyst import analyze
+from trawl.evidence import EvidenceStore
+from trawl.papers import collect_papers, save_corpus
+from trawl.records import Evidence, PaperDocument, ResearchPlan, Source, SubQuestion
+from trawl.scouts import pdf
+
+
+PAGE_ONE = (
+    "Rotary position embeddings rotate query and key vectors to encode relative "
+    "positions. This method supports transformer attention and long context."
+)
+PAGE_TWO = (
+    "The experiment evaluates long-context retrieval on several benchmark tasks. "
+    "Results show improved accuracy over the tested baseline."
+)
+
+
+def _store_with_arxiv() -> EvidenceStore:
+    store = EvidenceStore()
+    store.add(
+        Evidence(
+            id="",
+            claim="Rotary position embeddings encode positions",
+            quote="Rotary position embeddings encode positions in transformer models.",
+            topic="rotary",
+            source=Source(
+                url="https://arxiv.org/abs/2401.00001",
+                title="RoPE for Long Context",
+                kind="arxiv",
+                authors=["A. Researcher"],
+                year="2024",
+                snippet="Abstract about rotary position embeddings and long context.",
+                pdf_url="https://arxiv.org/pdf/2401.00001",
+            ),
+        )
+    )
+    return store
+
+
+def test_collect_papers_downloads_full_text_and_adds_page_grounded_evidence(monkeypatch):
+    monkeypatch.setattr("trawl.papers.http_get", lambda *_args, **_kwargs: b"fake pdf")
+    monkeypatch.setattr(pdf, "_pdf_pages", lambda _data: [PAGE_ONE, PAGE_TWO])
+    store = _store_with_arxiv()
+
+    papers, errors = collect_papers(store, [], "rotary position embeddings long context", 3)
+
+    assert not errors
+    assert len(papers) == 1
+    assert papers[0].text_status == "full_text"
+    assert papers[0].page_count == 2
+    assert "[page 1]" in papers[0].full_text
+    assert "[page 2]" in papers[0].full_text
+    page_evidence = [item for item in store if item.page is not None]
+    assert {item.page for item in page_evidence} == {1, 2}
+    assert all(item.source.url == papers[0].source.url for item in page_evidence)
+
+
+def test_no_open_access_pdf_is_marked_abstract_only():
+    store = EvidenceStore()
+    source = Source(
+        url="https://www.semanticscholar.org/paper/1",
+        title="Closed paper",
+        kind="semantic_scholar",
+        snippet="Abstract contains rotary position embedding results.",
+    )
+    store.add(Evidence(id="", claim=source.snippet, quote=source.snippet, source=source))
+
+    papers, errors = collect_papers(store, [], "rotary position embedding", 2)
+
+    assert len(papers) == 1
+    assert papers[0].text_status == "abstract_only"
+    assert papers[0].full_text == ""
+    assert len(errors) == 1
+    assert "no open-access PDF URL" in errors[0]
+
+
+def test_analyst_receives_full_paper_text_and_page_evidence():
+    class CaptureLLM:
+        model = "capture"
+        prompt = ""
+
+        def complete(self, system, user, max_tokens=4096):
+            self.prompt = user
+            return json.dumps(
+                {
+                    "landscape": "comparison",
+                    "paper_analyses": [],
+                    "comparisons": [],
+                    "decisions": [],
+                    "gaps": [],
+                }
+            )
+
+    store = _store_with_arxiv()
+    source = next(iter(store)).source
+    store.add(
+        Evidence(
+            id="",
+            claim=PAGE_ONE,
+            quote=PAGE_ONE,
+            source=source,
+            topic="rotary",
+            page=1,
+        )
+    )
+    paper = PaperDocument(
+        id="P123",
+        source=source,
+        abstract=source.snippet,
+        full_text=f"[page 1]\n{PAGE_ONE}\n\f\n[page 2]\n{PAGE_TWO}",
+        page_count=2,
+        text_status="full_text",
+    )
+    llm = CaptureLLM()
+
+    result = analyze(
+        ResearchPlan("rotary position embeddings", [SubQuestion("Q1", "method")], []),
+        store,
+        llm,
+        [paper],
+    )
+
+    assert result["landscape"] == "comparison"
+    assert "### P123: RoPE for Long Context" in llm.prompt
+    assert PAGE_TWO in llm.prompt
+    assert "page 1" in llm.prompt.lower()
+    assert "> - page 1" in store.to_markdown()
+
+
+def test_corpus_persists_full_text_and_status(tmp_path: Path):
+    source = Source(url="file:///paper.pdf", title="local", kind="pdf")
+    paper = PaperDocument("P1", source, "", "[page 1]\nfull text", 1, "full_text")
+
+    save_corpus(tmp_path, [paper])
+
+    data = json.loads((tmp_path / "papers.json").read_text(encoding="utf-8"))
+    assert data[0]["text_status"] == "full_text"
+    assert data[0]["full_text"] == paper.full_text
+    assert "P1: local" in (tmp_path / "papers.md").read_text(encoding="utf-8")
+
+
+def test_oversized_pdf_is_explicitly_marked_truncated(monkeypatch):
+    monkeypatch.setattr(pdf, "_pdf_pages", lambda _data: ["x" * 20, "later page"])
+    paper = pdf.read_document(
+        b"pdf",
+        Source(url="file:///paper.pdf", title="large", kind="pdf"),
+        "",
+        max_chars=10,
+    )
+    assert paper.text_status == "truncated"
+    assert paper.page_count == 2
+    assert "x" * 10 in paper.full_text
+    assert "[page 2]" not in paper.full_text

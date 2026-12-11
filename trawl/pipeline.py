@@ -9,8 +9,9 @@ from .analyst import analyze, decisions_from, follow_up_questions
 from .evidence import EvidenceStore
 from .handoff import build_handoff, save as save_handoff
 from .llm import LLMClient, get_client
+from .papers import collect_papers, save_corpus
 from .planner import make_plan
-from .records import Decision, ResearchPlan, SubQuestion
+from .records import Decision, PaperDocument, ResearchPlan, SubQuestion
 from .scouting import ScoutReport, run_scouts
 from .verifier import citation_support_issues, uncited_claims, verify_text
 from .writer import write_brief, write_paper
@@ -32,6 +33,7 @@ class RunConfig:
     must_include: list[str] = field(default_factory=list)
     audience: str = "engineer"
     max_pages: int = 6
+    max_papers: int = 8
     preset_plan: list[SubQuestion] = field(default_factory=list)  # skip the planner
     backend: str = "auto"
 
@@ -48,6 +50,7 @@ class RunResult:
     rounds: int = 1
     follow_ups: list[str] = field(default_factory=list)
     handoff_path: Path | None = None
+    papers: list[PaperDocument] = field(default_factory=list)
 
 
 def run(instruction: str, config: RunConfig, llm: LLMClient | None = None) -> RunResult:
@@ -63,7 +66,6 @@ def run(instruction: str, config: RunConfig, llm: LLMClient | None = None) -> Ru
     scout = run_scouts(
         plan,
         enabled=config.sources,
-        pdf_paths=config.pdf_paths,
         max_per_source=config.max_per_source,
         max_sources=config.max_sources,
         recency_years=config.recency_years,
@@ -71,7 +73,19 @@ def run(instruction: str, config: RunConfig, llm: LLMClient | None = None) -> Ru
         exclude_domains=config.exclude_domains,
         must_include=config.must_include,
     )
-    analysis = analyze(plan, scout.store, llm)
+    paper_query = _paper_query(instruction, plan)
+    evidence_before_papers = len(scout.store)
+    papers, paper_errors = collect_papers(
+        scout.store, config.pdf_paths, paper_query, config.max_papers
+    )
+    paper_evidence_count = len(scout.store) - evidence_before_papers
+    if paper_evidence_count:
+        scout.per_source["full_text"] = paper_evidence_count
+    scout.papers = papers
+    scout.errors.extend(paper_errors)
+    analysis, analysis_problems = _ground_analysis(
+        analyze(plan, scout.store, llm, papers), scout.store
+    )
 
     follow_ups: list[str] = []
     rounds = 1
@@ -87,7 +101,6 @@ def run(instruction: str, config: RunConfig, llm: LLMClient | None = None) -> Ru
         deeper = run_scouts(
             ResearchPlan(instruction, new_questions, plan.success_criteria),
             enabled=config.sources,
-            pdf_paths=config.pdf_paths,
             max_per_source=config.max_per_source,
             max_sources=config.max_sources,
             recency_years=config.recency_years,
@@ -100,10 +113,29 @@ def run(instruction: str, config: RunConfig, llm: LLMClient | None = None) -> Ru
         scout.errors.extend(deeper.errors)
         for name, count in deeper.per_source.items():
             scout.per_source[name] = scout.per_source.get(name, 0) + count
+        evidence_before_papers = len(scout.store)
+        papers, paper_errors = collect_papers(
+            scout.store,
+            config.pdf_paths,
+            _paper_query(instruction, plan),
+            config.max_papers,
+            existing=papers,
+        )
+        paper_evidence_count = len(scout.store) - evidence_before_papers
+        if paper_evidence_count:
+            scout.per_source["full_text"] = (
+                scout.per_source.get("full_text", 0) + paper_evidence_count
+            )
+        scout.papers = papers
+        scout.errors.extend(paper_errors)
         rounds += 1
-        analysis = analyze(plan, scout.store, llm)
+        analysis, round_problems = _ground_analysis(
+            analyze(plan, scout.store, llm, papers), scout.store
+        )
+        analysis_problems.extend(round_problems)
 
     scout.store.save(out)
+    save_corpus(out, papers)
     (out / "plan.json").write_text(_plan_json(plan), encoding="utf-8")
 
     decisions = decisions_from(analysis)
@@ -122,13 +154,16 @@ def run(instruction: str, config: RunConfig, llm: LLMClient | None = None) -> Ru
     (out / "paper.md").write_text(paper, encoding="utf-8")
     (out / "brief.md").write_text(brief, encoding="utf-8")
     (out / "analysis.md").write_text(_analysis_md(analysis), encoding="utf-8")
+    import json
+
+    (out / "analysis.json").write_text(json.dumps(analysis, indent=2), encoding="utf-8")
 
     handoff_path = None
     if config.handoff:
         handoff_path = out / "handoff.json"
         save_handoff(handoff_path, instruction, build_handoff(instruction, decisions, scout.store))
 
-    problems = paper_problems + brief_problems
+    problems = analysis_problems + paper_problems + brief_problems
     problems.extend(citation_support_issues(paper, scout.store))
     problems.extend(citation_support_issues(brief, scout.store))
     uncited = uncited_claims(paper) + uncited_claims(brief)
@@ -151,11 +186,24 @@ def run(instruction: str, config: RunConfig, llm: LLMClient | None = None) -> Ru
         rounds=rounds,
         follow_ups=follow_ups,
         handoff_path=handoff_path,
+        papers=papers,
     )
 
 
 def _has_leads(analysis: dict) -> bool:
     return bool(analysis.get("gaps") or analysis.get("contradictions"))
+
+
+def _ground_analysis(analysis: dict, store: EvidenceStore) -> tuple[dict, list[str]]:
+    import json
+
+    raw = json.dumps(analysis)
+    verified, problems = verify_text(raw, store)
+    return json.loads(verified), problems
+
+
+def _paper_query(instruction: str, plan: ResearchPlan) -> str:
+    return "\n".join([instruction, *(question.question for question in plan.sub_questions)])
 
 
 def _plan_json(plan: ResearchPlan) -> str:
@@ -175,13 +223,18 @@ def _plan_json(plan: ResearchPlan) -> str:
 
 
 def _analysis_md(analysis: dict) -> str:
+    import json
+
     lines = ["# Analysis", ""]
     for key, value in analysis.items():
         lines.append(f"## {key}")
         if isinstance(value, list):
-            lines += [f"- {v}" for v in value]
+            if any(not isinstance(item, str) for item in value):
+                lines.append(f"```json\n{json.dumps(value, indent=2)}\n```")
+            else:
+                lines += [f"- {v}" for v in value]
         elif isinstance(value, dict):
-            lines.append(f"```json\n{value}\n```")
+            lines.append(f"```json\n{json.dumps(value, indent=2)}\n```")
         else:
             lines.append(str(value))
         lines.append("")
@@ -206,6 +259,10 @@ def _report(
         f"- Research rounds: {rounds}",
         f"- Sub-questions: {len(plan.sub_questions)}",
         f"- Unique evidence: {total} (from {scout.store.source_count()} sources)",
+        f"- Papers analyzed: {len(scout.papers)} "
+        f"({sum(p.text_status == 'full_text' for p in scout.papers)} full text, "
+        f"{sum(p.text_status == 'truncated' for p in scout.papers)} truncated, "
+        f"{sum(p.text_status == 'abstract_only' for p in scout.papers)} abstract only)",
         f"- Proposed decisions: {len(decisions)}",
         "",
         "## Evidence per scout",

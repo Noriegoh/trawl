@@ -12,7 +12,7 @@ import re
 
 from .evidence import EvidenceStore
 from .llm import LLMClient
-from .records import Decision, ResearchPlan, SubQuestion
+from .records import Decision, PaperDocument, ResearchPlan, SubQuestion
 
 ANALYST_SYSTEM = """You are the analysis stage of a rigorous research agent.
 You receive a research plan and an evidence store. Every evidence item has
@@ -22,6 +22,10 @@ an ID. Rules:
 - Prefer primary sources (papers, repos) over secondary ones.
 - Surface contradictions instead of averaging them.
 - If evidence is insufficient for a point, say "insufficient evidence".
+- Analyze full-text papers comparatively; do not merely restate abstracts.
+- Separate what the papers report from your own cross-paper interpretation.
+- Distinguish comparable results from results with incompatible setups.
+- Cite the page-grounded evidence IDs supplied with the papers.
 
 Return JSON:
 {"landscape": "prose overview of the research landscape",
@@ -29,16 +33,29 @@ Return JSON:
  "results": "reported benchmarks, numbers and trade-offs",
  "limitations": "failure modes and open problems",
  "contradictions": ["..."],
+ "paper_analyses": [{"paper_id": "P...", "title": "...", "research_question": "...",
+   "method": "...", "assumptions": ["..."], "algorithm_steps": ["..."],
+   "experimental_setup": "...", "reported_results": "...",
+   "limitations": ["..."], "evidence_ids": ["E..."]}],
+ "comparisons": [{"dimension": "...", "analysis": "...", "evidence_ids": ["E..."]}],
+ "agreements": ["..."], "disagreements": ["..."],
+ "non_comparable_results": ["..."], "implementation_implications": ["..."],
  "decisions": [{"topic": "...", "decision": "...", "alternatives": ["..."],
                 "rationale": "...", "evidence_ids": ["E..."]}],
  "gaps": ["what is still unknown"]}"""
 
 
-def analyze(plan: ResearchPlan, store: EvidenceStore, llm: LLMClient) -> dict:
+def analyze(
+    plan: ResearchPlan,
+    store: EvidenceStore,
+    llm: LLMClient,
+    papers: list[PaperDocument] | None = None,
+) -> dict:
     user = (
         f"Instruction:\n{plan.instruction}\n\n"
         f"Sub-questions:\n{_questions(plan)}\n\n"
-        f"Evidence store:\n{store.to_markdown()}"
+        f"Evidence store:\n{store.to_markdown()}\n\n"
+        f"Paper corpus:\n{_papers_text(papers or [])}"
     )
     raw = llm.complete(ANALYST_SYSTEM, user, max_tokens=6000)
     parsed = _parse_json(raw)
@@ -49,11 +66,33 @@ def analyze(plan: ResearchPlan, store: EvidenceStore, llm: LLMClient) -> dict:
             "results": "",
             "limitations": "",
             "contradictions": [],
+            "paper_analyses": [],
+            "comparisons": [],
+            "agreements": [],
+            "disagreements": [],
+            "non_comparable_results": [],
+            "implementation_implications": [],
             "decisions": [],
             "gaps": [],
         }
     parsed.setdefault("decisions", [])
     return parsed
+
+
+def _papers_text(papers: list[PaperDocument]) -> str:
+    if not papers:
+        return "_No paper records were available._"
+    parts: list[str] = []
+    for paper in papers:
+        text = paper.full_text or paper.abstract or "No text could be extracted."
+        parts.append(
+            f"### {paper.id}: {paper.source.title}\n"
+            f"Text status: {paper.text_status}; pages: {paper.page_count}\n"
+            f"Source: {paper.source.url}\n"
+            f"Analyze only the available text below; do not infer missing sections.\n\n"
+            f"{text}"
+        )
+    return "\n\n---\n\n".join(parts)
 
 
 def decisions_from(analysis: dict) -> list[Decision]:

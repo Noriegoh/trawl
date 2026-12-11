@@ -24,6 +24,11 @@ def test_store_enforces_domain_policy():
     assert not excluding.add(_ev("https://spam.example/2", "d"))
 
 
+def test_explicit_local_pdf_is_not_filtered_by_web_domain_policy():
+    store = EvidenceStore(allowed_domains=["arxiv.org"])
+    assert store.add(_ev("file:///C:/papers/local.pdf", "user supplied evidence"))
+
+
 def test_store_enforces_source_budget():
     store = EvidenceStore(max_sources=1)
     assert store.add(_ev("https://a.example/1", "x"))

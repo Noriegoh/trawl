@@ -2,7 +2,9 @@ import json
 
 from trawl.llm import OfflineClient
 from trawl.pipeline import RunConfig, run
+from trawl.pipeline import _ground_analysis
 from trawl.planner import make_plan
+from trawl.records import Evidence, PaperDocument, Source
 
 
 class FakeLLM:
@@ -12,11 +14,13 @@ class FakeLLM:
 
     def __init__(self, gaps: bool = False) -> None:
         self.calls: list[str] = []
+        self.users: list[str] = []
         self.gaps = gaps
         self.analyses = 0
 
     def complete(self, system: str, user: str, max_tokens: int = 4096) -> str:
         self.calls.append(system[:40])
+        self.users.append(user)
         if "planning stage" in system and "follow-up round" not in system:
             return json.dumps(
                 {
@@ -95,3 +99,57 @@ def test_no_handoff_flag_skips_files(tmp_path):
     )
     assert result.handoff_path is None
     assert not (tmp_path / "handoff.json").exists()
+
+
+def test_pipeline_persists_paper_corpus_and_analyzes_full_text(tmp_path, monkeypatch):
+    source = Source(
+        url="https://arxiv.org/abs/2401.00001",
+        title="RoPE paper",
+        kind="arxiv",
+        snippet="Abstract",
+    )
+    paper = PaperDocument(
+        id="P123",
+        source=source,
+        abstract="Abstract",
+        full_text="[page 1]\nFull-text algorithm details across the paper.",
+        page_count=1,
+        text_status="full_text",
+    )
+
+    def fake_collect(store, _pdfs, _instruction, _limit, existing=None):
+        store.add(
+            Evidence(
+                id="", claim="algorithm details", quote="algorithm details",
+                source=source, page=1,
+            )
+        )
+        return [paper], []
+
+    monkeypatch.setattr("trawl.pipeline.collect_papers", fake_collect)
+    llm = FakeLLM()
+    result = run(
+        "rope",
+        RunConfig(output_dir=tmp_path, sources=[], max_per_source=1, handoff=False),
+        llm=llm,
+    )
+
+    assert result.papers == [paper]
+    assert "Full-text algorithm details across the paper." in llm.users[1]
+    assert (tmp_path / "papers.json").exists()
+    assert (tmp_path / "papers.md").exists()
+    assert (tmp_path / "analysis.json").exists()
+    report = (tmp_path / "report.md").read_text(encoding="utf-8")
+    assert "Papers analyzed: 1 (1 full text" in report
+    assert "- full_text: 1" in report
+
+
+def test_unknown_analyst_citations_are_removed_before_writing():
+    from trawl.evidence import EvidenceStore
+
+    analysis, problems = _ground_analysis(
+        {"landscape": "Claim [Edeadbeef00]", "gaps": []},
+        EvidenceStore(),
+    )
+    assert analysis["landscape"] == "Claim "
+    assert problems == ["unknown citation Edeadbeef00 removed"]
