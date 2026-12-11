@@ -14,15 +14,14 @@ NS = {"a": "http://www.w3.org/2005/Atom"}
 
 def scout(question: str, ctx: ScoutContext) -> list[Evidence]:
     terms = keywords(question)
-    # Anchor on the instruction's terms so generic sub-questions stay on topic.
-    gate = (ctx.anchor or terms)[:4]
-    if len(gate) >= 2:
-        query = urllib.parse.quote('all:"' + " ".join(gate[:2]) + '" AND all:' + gate[-1])
-    elif gate:
-        query = urllib.parse.quote(f"all:{gate[0]}")
-    else:
-        query = urllib.parse.quote(question)
-    url = f"{API}?search_query={query}&start=0&max_results={ctx.max_per_source * 4}&sortBy=relevance"
+    anchor = ctx.anchor or terms
+    modifiers = {"advanced", "gpu-based", "simulation", "simulations"}
+    gate = [term for term in anchor if term not in modifiers] or anchor
+    query_terms = gate[:2] or terms[:2]
+    query_text = " AND ".join(f"all:{term}" for term in query_terms) or question
+    query = urllib.parse.quote(query_text)
+    limit = max(ctx.max_per_source * 8, 24)
+    url = f"{API}?search_query={query}&start=0&max_results={limit}&sortBy=relevance"
     root = xml_get(url)
     out: list[Evidence] = []
     scoring_terms = ctx.anchor or terms

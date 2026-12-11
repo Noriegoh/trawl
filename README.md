@@ -48,7 +48,7 @@ trawl scouts
 Output goes to `runs/<timestamp>/` by default:
 
 - `paper.md` - comparative research report; not a paper-by-paper abstract summary.
-- `analysis.md` / `analysis.json` - structured analyst output, including paper analyses and comparisons.
+- `analysis.md` / `analysis.json` - paper-by-paper findings, cross-paper comparisons, and a source-grounded proposed system/algorithm with hypotheses and validation steps.
 - `papers.md` / `papers.json` - corpus manifest and extracted full text with page markers and access status.
 - `evidence.md` / `evidence.json` - cited claim passages; PDF-derived passages include page numbers.
 - `brief.md`, `handoff.*`, `plan.json`, and `report.md`.

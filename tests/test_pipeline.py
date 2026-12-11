@@ -1,4 +1,5 @@
 import json
+import re
 
 from trawl.pipeline import RunConfig, run
 from trawl.pipeline import _ground_analysis
@@ -34,6 +35,7 @@ class FakeLLM:
         if "analysis stage" in system:
             self.analyses += 1
             gaps = ["extrapolation beyond training length"] if self.gaps and self.analyses == 1 else []
+            paper_ids = re.findall(r"^### (P[^:]+):", user, re.MULTILINE)
             return json.dumps(
                 {
                     "landscape": "small landscape",
@@ -41,11 +43,44 @@ class FakeLLM:
                     "results": "",
                     "limitations": "",
                     "contradictions": [],
+                    "paper_analyses": [
+                        {
+                            "paper_id": paper_id,
+                            "title": "test paper",
+                            "relevance": "direct",
+                            "relevance_reason": "test relevance",
+                            "research_question": "test question",
+                            "method": "test method",
+                            "assumptions": [],
+                            "algorithm_steps": ["test step"],
+                            "experimental_setup": "test setup",
+                            "reported_results": "test results",
+                            "limitations": [],
+                            "evidence_ids": [],
+                        }
+                        for paper_id in paper_ids
+                    ],
+                    "comparisons": [],
+                    "agreements": [],
+                    "disagreements": [],
+                    "non_comparable_results": [],
+                    "implementation_implications": [],
                     "decisions": [
                         {"topic": "scaling", "decision": "use rope", "alternatives": [],
                          "rationale": "cheap", "evidence_ids": []}
                     ],
                     "gaps": gaps,
+                    "research_proposal": {
+                        "confidence": "low",
+                        "thesis": "Scale positions as the initial implementation.",
+                        "components": [],
+                        "algorithm_steps": ["Scale positions before attention."],
+                        "design_choices": [],
+                        "testable_hypotheses": [],
+                        "validation_plan": ["Compare long-context accuracy."],
+                        "integration_risks": [],
+                        "unsupported_assumptions": [],
+                    },
                 }
             )
         return "A grounded section with no fake citations [Edeadbeef00]."
@@ -64,10 +99,11 @@ def test_planner_falls_back_on_garbage():
 
 def test_pipeline_end_to_end_with_injected_test_model(tmp_path):
     # Inject a deterministic test model; production has no offline model backend.
+    llm = FakeLLM()
     result = run(
         "what is rope",
         RunConfig(output_dir=tmp_path, sources=[], max_per_source=1),
-        llm=FakeLLM(),
+        llm=llm,
     )
     assert (tmp_path / "paper.md").exists()
     assert (tmp_path / "brief.md").exists()
@@ -77,6 +113,8 @@ def test_pipeline_end_to_end_with_injected_test_model(tmp_path):
     assert "Edeadbeef00" not in result.paper
     assert any("unknown citation" in p for p in result.problems)
     assert result.rounds == 1
+    assert result.analysis["research_proposal"]["thesis"].startswith("Scale positions")
+    assert '"thesis": "Scale positions as the initial implementation."' in llm.users[2]
     assert (tmp_path / "handoff.json").exists()
     assert (tmp_path / "handoff.md").exists()
 

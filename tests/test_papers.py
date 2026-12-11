@@ -87,10 +87,44 @@ def test_analyst_receives_full_paper_text_and_page_evidence():
             return json.dumps(
                 {
                     "landscape": "comparison",
-                    "paper_analyses": [],
+                    "paper_analyses": [
+                        {
+                            "paper_id": "P123",
+                            "title": "RoPE for Long Context",
+                            "relevance": "direct",
+                            "relevance_reason": "It addresses the research topic.",
+                            "research_question": "How do rotary embeddings encode positions?",
+                            "method": "Rotary position embeddings",
+                            "assumptions": [],
+                            "algorithm_steps": ["Rotate query and key vectors."],
+                            "experimental_setup": "Long-context evaluation.",
+                            "reported_results": "Results show improved accuracy.",
+                            "limitations": [],
+                            "evidence_ids": [],
+                        }
+                    ],
                     "comparisons": [],
                     "decisions": [],
                     "gaps": [],
+                    "algorithm": "Rotate query and key vectors.",
+                    "results": "",
+                    "limitations": "",
+                    "contradictions": [],
+                    "agreements": [],
+                    "disagreements": [],
+                    "non_comparable_results": [],
+                    "implementation_implications": [],
+                    "research_proposal": {
+                        "confidence": "medium",
+                        "thesis": "Use rotary position embeddings for the tested context.",
+                        "components": [],
+                        "algorithm_steps": ["Rotate query and key vectors."],
+                        "design_choices": [],
+                        "testable_hypotheses": [],
+                        "validation_plan": ["Evaluate long-context retrieval."],
+                        "integration_risks": [],
+                        "unsupported_assumptions": [],
+                    },
                 }
             )
 

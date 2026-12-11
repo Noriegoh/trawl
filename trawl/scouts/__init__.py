@@ -87,7 +87,9 @@ def keywords(question: str) -> list[str]:
         "from", "into", "about", "being", "asked", "would", "could", "should", "there",
         "describe", "step", "reported", "known", "require", "requires", "implement",
         "implementation", "faithful", "failure", "modes", "limitations", "trade-offs",
-        "tradeoffs", "benchmarks", "results", "method", "system", "paper",
+        "tradeoffs", "benchmarks", "results", "method", "system", "paper", "core",
+        "have", "been", "are", "was", "were", "investigate", "specifically",
+        "published", "using", "used", "models", "model",
     }
     words = re.findall(r"[a-zA-Z][a-zA-Z0-9\-]{3,}", question.lower())
     return [w for w in dict.fromkeys(words) if w not in stop][:8]

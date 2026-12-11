@@ -8,6 +8,7 @@ import click
 
 from . import __version__
 from . import handoff as handoff_mod
+from .analyst import AnalysisResponseError
 from .llm import LLMError, get_client
 from .pipeline import RunConfig, run
 from .planner import make_plan
@@ -132,7 +133,7 @@ def research(instruction: str | None, output: Path | None, sources: tuple[str, .
     click.echo(f"output        : {out}")
     try:
         result = run(instruction, config, llm=llm)
-    except LLMError as exc:
+    except (LLMError, AnalysisResponseError) as exc:
         raise click.ClickException(str(exc)) from exc
     click.echo(f"rounds        : {result.rounds}")
     if result.follow_ups:

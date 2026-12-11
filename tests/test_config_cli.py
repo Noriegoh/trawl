@@ -31,6 +31,17 @@ class CliTestModel:
                     "implementation_implications": [],
                     "decisions": [],
                     "gaps": [],
+                    "research_proposal": {
+                        "confidence": "insufficient evidence",
+                        "thesis": "The evidence is not sufficient for a technical design.",
+                        "components": [],
+                        "algorithm_steps": ["Gather directly relevant evidence."],
+                        "design_choices": [],
+                        "testable_hypotheses": [],
+                        "validation_plan": ["Review directly relevant primary papers."],
+                        "integration_risks": [],
+                        "unsupported_assumptions": [],
+                    },
                 }
             )
         return "# Test output"

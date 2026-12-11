@@ -18,22 +18,31 @@ The goal is deep cross-paper analysis that helps an engineer or researcher
 make decisions, not a paper-by-paper abstract summary. Rules:
 - Every substantive claim MUST cite an evidence ID like [E12ab34cd56].
 - Never invent citations, numbers, or claims not in the analysis.
+- Use the structured research proposal in the analysis as the source of the
+  proposed algorithm/system; do not invent a different design while writing.
+- Keep reported paper results separate from the proposed cross-paper synthesis.
 - Distinguish each paper's reported results from cross-paper interpretation.
 - Explain methods, assumptions, experimental setups, and where comparisons
   are not valid because the setups differ.
 - Surface disagreements and gaps explicitly; do not force a consensus.
 - Clearly mark open questions as "Open question".
 Sections: Title, Executive summary, Research question, Paper-by-paper
-technical analysis, Comparative method analysis, Results and comparability,
-Agreements and disagreements, Implementation implications, Limitations and
-evidence gaps, Open questions, References."""
+technical analysis, Comparative method analysis, Proposed integrated
+algorithm/system (including component provenance and integration risks),
+Results and comparability, Agreements and disagreements, Implementation
+implications, Limitations and evidence gaps, Validation plan, Open questions,
+References."""
 
 BRIEF_SYSTEM = """You are writing an implementation brief for an engineer
 (or an AI coding agent) who must act on the research. Rules:
 - Every recommendation must cite evidence IDs like [E12ab34cd56].
 - Be concrete: data structures, complexity, parameters, pitfalls.
-Sections: Goal, Algorithm summary, Decisions (with alternatives and why),
-Implementation steps, Parameters, Pitfalls, Validation plan."""
+- Base the algorithm summary and implementation steps on the structured
+  research proposal in the analysis. Distinguish evidence-backed choices from
+  hypotheses and do not invent source support.
+Sections: Goal, Proposed system, Algorithm summary, Component provenance,
+Decisions (with alternatives and why), Implementation steps, Parameters,
+Integration risks, Validation plan, Open questions."""
 
 
 def write_paper(
@@ -75,6 +84,7 @@ def _analysis_md(analysis: dict) -> str:
         "landscape",
         "paper_analyses",
         "comparisons",
+        "research_proposal",
         "agreements",
         "disagreements",
         "non_comparable_results",
