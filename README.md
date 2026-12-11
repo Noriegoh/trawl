@@ -61,11 +61,18 @@ User-provided `--pdf` files are included first. PDF text is extracted page by
 page; up to `max_papers` documents are sent to the analyst, with at most
 120,000 extracted characters per paper. Truncation and abstract-only records
 are explicitly marked; trawl does not present an abstract as a full-text read.
+Invalid/truncated downloads are reported, and recoverable PDF parser warnings
+are recorded in the corpus/report instead of flooding the console.
 Scanned/image-only PDFs need OCR, which is not currently supported.
 
 The analyst is asked for paper-level method/assumption/experiment/results/
 limitations, cross-paper comparisons, agreements, disagreements, and
-non-comparable results. The writer uses that analysis for the final report.
+non-comparable results, then a source-grounded proposed system/algorithm and
+validation plan. Responses use JSON mode and are schema-checked; trawl retries
+one malformed analysis and stops rather than writing an empty analysis. The
+analyst request leaves the output-token limit to the configured endpoint;
+planner, follow-up, and writing stages retain their own bounded budgets. The
+writer uses that analysis for the final report.
 Page-grounded evidence passages are added to the evidence store so claims can
 cite the source and page. The lexical citation check is a warning heuristic,
 not proof that a citation semantically entails a claim.

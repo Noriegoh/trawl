@@ -1,5 +1,8 @@
 import json
+import logging
 from pathlib import Path
+
+import pytest
 
 from trawl.analyst import analyze
 from trawl.evidence import EvidenceStore
@@ -82,7 +85,7 @@ def test_analyst_receives_full_paper_text_and_page_evidence():
         model = "capture"
         prompt = ""
 
-        def complete(self, system, user, max_tokens=4096):
+        def complete(self, system, user, max_output_tokens=4096):
             self.prompt = user
             return json.dumps(
                 {
@@ -166,14 +169,42 @@ def test_analyst_receives_full_paper_text_and_page_evidence():
 
 def test_corpus_persists_full_text_and_status(tmp_path: Path):
     source = Source(url="file:///paper.pdf", title="local", kind="pdf")
-    paper = PaperDocument("P1", source, "", "[page 1]\nfull text", 1, "full_text")
+    paper = PaperDocument(
+        "P1", source, "", "[page 1]\nfull text", 1, "full_text",
+        parser_warnings=["duplicate MediaBox"],
+    )
 
     save_corpus(tmp_path, [paper])
 
     data = json.loads((tmp_path / "papers.json").read_text(encoding="utf-8"))
     assert data[0]["text_status"] == "full_text"
     assert data[0]["full_text"] == paper.full_text
+    assert data[0]["parser_warnings"] == ["duplicate MediaBox"]
     assert "P1: local" in (tmp_path / "papers.md").read_text(encoding="utf-8")
+
+
+def test_invalid_pdf_header_fails_before_parser_warnings():
+    with pytest.raises(ValueError, match="missing PDF header"):
+        pdf._pdf_pages(b"\n\n\n\n\n")
+
+    with pytest.raises(ValueError, match="missing EOF marker"):
+        pdf._pdf_pages(b"%PDF-1.7\nincomplete")
+
+
+def test_pdf_parser_warnings_are_captured_for_the_run_report(monkeypatch, caplog):
+    def fake_pages(_data):
+        logging.getLogger("pypdf._reader").warning("duplicate MediaBox")
+        return [PAGE_ONE]
+
+    monkeypatch.setattr(pdf, "_pdf_pages", fake_pages)
+    paper = pdf.read_document(
+        b"test",
+        Source(url="file:///paper.pdf", title="local", kind="pdf"),
+        "",
+    )
+
+    assert paper.parser_warnings == ["duplicate MediaBox"]
+    assert "duplicate MediaBox" not in caplog.text
 
 
 def test_oversized_pdf_is_explicitly_marked_truncated(monkeypatch):

@@ -33,7 +33,7 @@ def test_responses_client_uses_responses_api_shape(monkeypatch):
 
     monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
     client = ResponsesClient("https://subq.example/v1/", "secret", "subq-savant-latest")
-    assert client.complete("system rules", "research input", max_tokens=123) == "analysis output"
+    assert client.complete("system rules", "research input", max_output_tokens=123) == "analysis output"
     assert seen["url"] == "https://subq.example/v1/responses"
     assert seen["body"] == {
         "model": "subq-savant-latest",
@@ -42,6 +42,20 @@ def test_responses_client_uses_responses_api_shape(monkeypatch):
         "max_output_tokens": 123,
     }
     assert seen["headers"]["Authorization"] == "Bearer secret"
+
+
+def test_responses_client_can_request_json_mode(monkeypatch):
+    seen = {}
+
+    def fake_urlopen(request, timeout):
+        seen["body"] = json.loads(request.data)
+        return _Response({"output_text": '{"ok": true}'})
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    client = ResponsesClient("https://subq.example/v1", "secret", "model")
+
+    assert client.complete("return JSON", "input", json_mode=True) == '{"ok": true}'
+    assert seen["body"]["text"] == {"format": {"type": "json_object"}}
 
 
 def test_responses_client_accepts_full_endpoint_without_duplicating_path(monkeypatch):

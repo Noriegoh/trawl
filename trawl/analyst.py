@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 
 from .evidence import EvidenceStore
-from .llm import LLMClient
+from .llm import LLMClient, ResponsesClient
 from .records import Decision, PaperDocument, ResearchPlan, SubQuestion
 
 
@@ -87,7 +87,7 @@ def analyze(
         f"Evidence store:\n{store.to_markdown()}\n\n"
         f"Paper corpus:\n{_papers_text(papers or [])}"
     )
-    raw = llm.complete(ANALYST_SYSTEM, user, max_tokens=9000)
+    raw = _complete_analysis(llm, ANALYST_SYSTEM, user)
     parsed = _parse_analysis(raw)
     issues = _analysis_issues(parsed, papers or [])
     if issues:
@@ -97,10 +97,16 @@ def analyze(
             + "; ".join(issues[:6])
             + ". Return the complete required JSON object now."
         )
-        raw = llm.complete(ANALYST_REPAIR_SYSTEM, repair_user, max_tokens=9000)
+        raw = _complete_analysis(llm, ANALYST_REPAIR_SYSTEM, repair_user)
         parsed = _parse_analysis(raw)
         issues = _analysis_issues(parsed, papers or [])
     if issues:
+        if "response is not a JSON object" in issues and isinstance(llm, ResponsesClient):
+            raise AnalysisResponseError(
+                "The Responses endpoint returned non-JSON analyst output despite "
+                "JSON mode and a repair attempt. Verify that it supports "
+                "text.format=json_object."
+            )
         raise AnalysisResponseError(
             "The model did not return a complete structured analysis after one "
             f"repair attempt: {'; '.join(issues[:4])}"
@@ -110,16 +116,29 @@ def analyze(
     return parsed
 
 
+def _complete_analysis(llm: LLMClient, system: str, user: str) -> str:
+    if isinstance(llm, ResponsesClient):
+        return llm.complete(system, user, max_output_tokens=None, json_mode=True)
+    return llm.complete(system, user, max_output_tokens=None)
+
+
 def _papers_text(papers: list[PaperDocument]) -> str:
     if not papers:
         return "_No paper records were available._"
     parts: list[str] = []
     for paper in papers:
         text = paper.full_text or paper.abstract or "No text could be extracted."
+        warning_text = ""
+        if paper.parser_warnings:
+            warning_text = (
+                f"PDF parser warnings: {len(paper.parser_warnings)}; "
+                f"first: {paper.parser_warnings[0]}\n"
+            )
         parts.append(
             f"### {paper.id}: {paper.source.title}\n"
             f"Text status: {paper.text_status}; pages: {paper.page_count}\n"
             f"Source: {paper.source.url}\n"
+            f"{warning_text}"
             f"Analyze only the available text below; do not infer missing sections.\n\n"
             f"{text}"
         )
@@ -171,7 +190,7 @@ def follow_up_questions(
         + "\n\nEvidence topics (count):\n"
         + "\n".join(f"- {t}: {c}" for t, c in topics.items())
     )
-    raw = llm.complete(FOLLOW_UP_SYSTEM.format(n=limit), user, max_tokens=800)
+    raw = llm.complete(FOLLOW_UP_SYSTEM.format(n=limit), user, max_output_tokens=800)
     parsed = _parse_json(raw) or {}
     candidates = [
         (q["question"].strip(), q.get("rationale", ""))

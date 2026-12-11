@@ -48,6 +48,7 @@ def collect_papers(
         except Exception as exc:
             errors.append(f"full text {path}: {exc}")
             continue
+        _record_parser_warnings(paper, errors)
         if paper.text_status == "abstract_only":
             errors.append(f"full text {path}: no extractable PDF text")
         _add_paper(paper, documents, known_urls, store, terms)
@@ -67,6 +68,7 @@ def collect_papers(
                     source.snippet,
                     max_chars=MAX_CHARS_PER_PAPER,
                 )
+                _record_parser_warnings(paper, errors)
                 if paper.text_status == "abstract_only":
                     errors.append(f"full text {source.title}: downloaded PDF had no extractable text")
             except Exception as exc:
@@ -95,6 +97,7 @@ def save_corpus(directory: Path, papers: list[PaperDocument]) -> None:
             "full_text": paper.full_text,
             "page_count": paper.page_count,
             "text_status": paper.text_status,
+            "parser_warnings": paper.parser_warnings,
         }
         for paper in papers
     ]
@@ -116,6 +119,11 @@ def to_markdown(papers: list[PaperDocument]) -> str:
             f"- **Year:** {paper.source.year or 'unknown'}",
             f"- **Source:** {paper.source.url}",
         ]
+        if paper.parser_warnings:
+            lines.append(
+                f"- **PDF parser warnings:** {len(paper.parser_warnings)} "
+                f"(first: {paper.parser_warnings[0]})"
+            )
         if paper.abstract:
             lines += ["", f"**Abstract:** {paper.abstract}"]
         lines.append("")
@@ -156,3 +164,11 @@ def _add_paper(
     known_urls.add(paper.source.url)
     for evidence in pdf_scout.document_evidence(paper, terms, PASSAGES_PER_PAPER):
         store.add(evidence)
+
+
+def _record_parser_warnings(paper: PaperDocument, errors: list[str]) -> None:
+    if paper.parser_warnings:
+        errors.append(
+            f"full text {paper.source.title}: PDF parsed with "
+            f"{len(paper.parser_warnings)} warning(s): {paper.parser_warnings[0]}"
+        )

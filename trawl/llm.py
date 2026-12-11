@@ -18,7 +18,12 @@ from typing import Protocol
 class LLMClient(Protocol):
     model: str
 
-    def complete(self, system: str, user: str, max_tokens: int = 4096) -> str: ...
+    def complete(
+        self,
+        system: str,
+        user: str,
+        max_output_tokens: int | None = 4096,
+    ) -> str: ...
 
 
 class LLMError(RuntimeError):
@@ -38,13 +43,22 @@ class ResponsesClient:
         self.api_key = api_key
         self.model = model
 
-    def complete(self, system: str, user: str, max_tokens: int = 4096) -> str:
-        payload = {
+    def complete(
+        self,
+        system: str,
+        user: str,
+        max_output_tokens: int | None = 4096,
+        json_mode: bool = False,
+    ) -> str:
+        payload: dict[str, object] = {
             "model": self.model,
             "instructions": system,
             "input": user,
-            "max_output_tokens": max_tokens,
         }
+        if max_output_tokens is not None:
+            payload["max_output_tokens"] = max_output_tokens
+        if json_mode:
+            payload["text"] = {"format": {"type": "json_object"}}
         req = urllib.request.Request(
             self.endpoint_url,
             data=json.dumps(payload).encode("utf-8"),
@@ -63,6 +77,12 @@ class ResponsesClient:
                     "Responses API returned HTTP 404. Check TRAWL_LLM_BASE_URL: "
                     "use the API base (usually ending in /v1), or provide the "
                     "full /responses URL. trawl sends POST to that Responses endpoint."
+                ) from exc
+            if json_mode and exc.code == 400:
+                raise LLMError(
+                    "Responses API returned HTTP 400 for JSON mode. Check the "
+                    "model and whether the endpoint supports text.format "
+                    "json_object."
                 ) from exc
             raise LLMError(
                 f"Responses API returned HTTP {exc.code} ({exc.reason}). "

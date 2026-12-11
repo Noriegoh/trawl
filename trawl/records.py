@@ -51,6 +51,7 @@ class PaperDocument:
     full_text: str
     page_count: int
     text_status: str  # full_text | abstract_only
+    parser_warnings: list[str] = field(default_factory=list)
 
     @property
     def pages(self) -> list[str]:

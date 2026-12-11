@@ -60,7 +60,7 @@ def write_paper(
         f"Analysis:\n{_analysis_md(analysis)}\n\n"
         f"Evidence:\n{store.to_markdown()}"
     )
-    return llm.complete(PAPER_SYSTEM, user, max_tokens=8000)
+    return llm.complete(PAPER_SYSTEM, user, max_output_tokens=8000)
 
 
 def write_brief(
@@ -76,7 +76,7 @@ def write_brief(
         f"Proposed decisions:\n{_decisions_md(decisions)}\n\n"
         f"Evidence:\n{store.to_markdown()}"
     )
-    return llm.complete(BRIEF_SYSTEM, user, max_tokens=5000)
+    return llm.complete(BRIEF_SYSTEM, user, max_output_tokens=5000)
 
 
 def _analysis_md(analysis: dict) -> str:

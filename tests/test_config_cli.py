@@ -14,7 +14,7 @@ from trawl.scouting import run_scouts
 class CliTestModel:
     model = "test-responses"
 
-    def complete(self, system, user, max_tokens=4096):
+    def complete(self, system, user, max_output_tokens=4096):
         if "analysis stage" in system:
             return json.dumps(
                 {

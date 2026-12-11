@@ -18,7 +18,7 @@ Return ONLY JSON:
 
 
 def make_plan(instruction: str, llm: LLMClient) -> ResearchPlan:
-    raw = llm.complete(PLANNER_SYSTEM, instruction, max_tokens=1200)
+    raw = llm.complete(PLANNER_SYSTEM, instruction, max_output_tokens=1200)
     parsed = _parse_json(raw)
     if not parsed:
         return _fallback_plan(instruction)

@@ -4,6 +4,7 @@ import pytest
 
 from trawl.analyst import AnalysisResponseError, ANALYST_REPAIR_SYSTEM, analyze
 from trawl.evidence import EvidenceStore
+from trawl.llm import ResponsesClient
 from trawl.records import PaperDocument, ResearchPlan, Source, SubQuestion
 
 
@@ -70,16 +71,45 @@ def test_analyze_recovers_valid_json_nested_in_landscape():
     class NestedResponse:
         model = "test"
 
-        def complete(self, system, user, max_tokens=4096):
+        def complete(self, system, user, max_output_tokens=4096):
             assert "analysis stage" in system
             assert "Full-text method and results." in user
-            assert max_tokens == 9000
+            assert max_output_tokens is None
             return json.dumps({"landscape": json.dumps(_analysis(paper.id))})
 
     result = analyze(plan, EvidenceStore(), NestedResponse(), [paper])
 
     assert result["paper_analyses"][0]["paper_id"] == paper.id
     assert result["research_proposal"]["algorithm_steps"] == ["Apply the supported method."]
+
+
+def test_analyze_requests_responses_json_mode(monkeypatch):
+    plan, paper = _inputs()
+    seen = {}
+
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc_value, traceback):
+            assert exc_type is None and exc_value is None and traceback is None
+            return False
+
+        def read(self):
+            return json.dumps({"output_text": json.dumps(_analysis(paper.id))}).encode()
+
+    def fake_urlopen(request, timeout):
+        assert timeout == 600
+        seen["payload"] = json.loads(request.data)
+        return Response()
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    client = ResponsesClient("https://subq.example/v1", "test-token", "model")
+
+    analyze(plan, EvidenceStore(), client, [paper])
+
+    assert seen["payload"]["text"] == {"format": {"type": "json_object"}}
+    assert "max_output_tokens" not in seen["payload"]
 
 
 def test_analyze_retries_incomplete_analysis_once():
@@ -101,9 +131,9 @@ def test_analyze_retries_incomplete_analysis_once():
                 json.dumps(_analysis(paper.id)),
             ]
 
-        def complete(self, system, user, max_tokens=4096):
+        def complete(self, system, user, max_output_tokens=4096):
             assert "Paper corpus:" in user
-            assert max_tokens == 9000
+            assert max_output_tokens is None
             self.systems.append(system)
             return self.responses.pop(0)
 
@@ -121,10 +151,10 @@ def test_analyze_fails_explicitly_after_invalid_response_and_repair():
     class InvalidResponse:
         model = "test"
 
-        def complete(self, system, user, max_tokens=4096):
+        def complete(self, system, user, max_output_tokens=4096):
             assert "analysis stage" in system
             assert "Full-text method and results." in user
-            assert max_tokens == 9000
+            assert max_output_tokens is None
             return '{"landscape": "draft"}'
 
     with pytest.raises(AnalysisResponseError, match="repair attempt"):

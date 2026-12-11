@@ -18,7 +18,9 @@ class FakeLLM:
         self.gaps = gaps
         self.analyses = 0
 
-    def complete(self, system: str, user: str, max_tokens: int = 4096) -> str:
+    def complete(
+        self, system: str, user: str, max_output_tokens: int | None = 4096
+    ) -> str:
         self.calls.append(system[:40])
         self.users.append(user)
         if "planning stage" in system and "follow-up round" not in system:
@@ -90,7 +92,7 @@ def test_planner_falls_back_on_garbage():
     class GarbageLLM:
         model = "test-garbage"
 
-        def complete(self, system, user, max_tokens=4096):
+        def complete(self, system, user, max_output_tokens=4096):
             return "not json"
 
     plan = make_plan("anything", GarbageLLM())
