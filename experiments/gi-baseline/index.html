@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Trawl - ReSTIR GI WebGPU</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header>
+    <h1>ReSTIR GI <span class="sub">spatiotemporal reservoir resampling &middot; WebGPU/WGSL</span></h1>
+  </header>
+  <main>
+    <div id="viewport">
+      <canvas id="gpu"></canvas>
+      <div id="hud"></div>
+      <div id="status"></div>
+    </div>
+    <aside id="panel"></aside>
+  </main>
+  <footer>
+    drag: orbit &middot; shift+drag / right-drag: pan &middot; wheel: zoom &middot;
+    <kbd>G</kbd> GI &middot; <kbd>B</kbd> split &middot; <kbd>R</kbd> reset history &middot;
+    <kbd>V</kbd> GPU/CPU check
+  </footer>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

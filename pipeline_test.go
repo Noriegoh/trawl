@@ -394,13 +394,77 @@ func TestFailedLaterRoundKeepsCheckpointedAnalysis(t *testing.T) {
 		t.Fatal("expected the second analysis round to fail")
 	}
 
-	for _, name := range []string{"analysis.json", "analysis.md", "design_brief.md", "evidence.json", "plan.json"} {
+	for _, name := range []string{
+		"analysis.json", "analysis.md", "design_brief.md", "evidence.json",
+		"plan.json", "papers.json", "state.json",
+	} {
 		if !exists(dir, name) {
 			t.Fatalf("round 1 checkpoint missing %s after a later failure", name)
 		}
 	}
 	if !strings.Contains(readFile(t, dir, "design_brief.md"), "Scale positions") {
 		t.Fatal("checkpoint should contain the round 1 proposal")
+	}
+	var checkpoint struct {
+		Instruction string `json:"instruction"`
+		Rounds      int    `json:"rounds"`
+	}
+	if err := json.Unmarshal([]byte(readFile(t, dir, "state.json")), &checkpoint); err != nil {
+		t.Fatal(err)
+	}
+	if checkpoint.Rounds != 1 || checkpoint.Instruction != "what is rope" {
+		t.Fatalf("unexpected checkpoint: %#v", checkpoint)
+	}
+}
+
+func TestResumeFinishesAnInterruptedRunWithoutRepeatingRounds(t *testing.T) {
+	dir := t.TempDir()
+	failing := &fakeLLM{model: "fake", gaps: true, failAnalysisAt: 2}
+	if _, err := Run(
+		context.Background(),
+		"what is rope",
+		RunConfig{OutputDir: dir, Sources: []string{}, MaxPerSource: 1, Depth: 2, Handoff: false},
+		failing,
+	); err == nil {
+		t.Fatal("expected the second analysis round to fail")
+	}
+
+	// Depth 2 is already satisfied by the checkpoint (round 1 analysis saved),
+	// so resume goes straight to writing: no planner, scouts, or analysis.
+	recovered := &fakeLLM{model: "fake", gaps: true}
+	result, err := Resume(
+		context.Background(),
+		RunConfig{OutputDir: dir, Sources: []string{}, MaxPerSource: 1, Depth: 2, Handoff: false},
+		recovered,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recovered.analyses != 1 || result.Rounds != 2 {
+		t.Fatalf("resume should run only the unfinished round: %d analyses, %d rounds",
+			recovered.analyses, result.Rounds)
+	}
+	for _, system := range recovered.systems {
+		// The follow-up prompt also says "planning stage"; only the initial
+		// planner takes the instruction itself.
+		if system == PlannerSystem {
+			t.Fatal("resume must not re-run the planner")
+		}
+	}
+	if result.Paper == "" || !exists(dir, "paper.md") {
+		t.Fatal("resume should finish the deliverables")
+	}
+}
+
+func TestResumeRequiresCheckpoint(t *testing.T) {
+	dir := t.TempDir()
+	_, err := Resume(
+		context.Background(),
+		RunConfig{OutputDir: dir, Depth: 1},
+		&fakeLLM{model: "fake"},
+	)
+	if err == nil || !strings.Contains(err.Error(), "state.json") {
+		t.Fatalf("unexpected error: %v", err)
 	}
 }
 

@@ -124,6 +124,7 @@ type researchFlags struct {
 	maxPapers    int
 	backend      string
 	quiet        bool
+	resume       bool
 }
 
 func newResearchCommand() *cobra.Command {
@@ -172,6 +173,10 @@ func newResearchCommand() *cobra.Command {
 		"LLM backend: auto, subq, openai (secrets come from env vars only).")
 	cmd.Flags().BoolVarP(&flags.quiet, "quiet", "q", false,
 		"Suppress live progress output.")
+	cmd.Flags().BoolVar(&flags.resume, "resume", false,
+		"Continue an interrupted run in -o/--output from its last checkpoint.")
+	cmd.MarkFlagsMutuallyExclusive("resume", "dry-run")
+	cmd.MarkFlagsMutuallyExclusive("resume", "review")
 	return cmd
 }
 
@@ -183,7 +188,7 @@ func runResearch(cmd *cobra.Command, args []string, flags *researchFlags) error 
 	if flags.taskFile != "" && instruction == "" {
 		instruction = config.TaskInstruction(flags.taskFile)
 	}
-	if instruction == "" {
+	if instruction == "" && !flags.resume {
 		return fmt.Errorf("INSTRUCTION is required (or provide --task with an instruction)")
 	}
 
@@ -302,8 +307,17 @@ func runResearch(cmd *cobra.Command, args []string, flags *researchFlags) error 
 		return err
 	}
 	fmt.Printf("output        : %s\n", out)
-	result, err := trawl.Run(cmd.Context(), instruction, runConfig, client)
+	var result trawl.RunResult
+	if flags.resume {
+		result, err = trawl.Resume(cmd.Context(), runConfig, client)
+	} else {
+		result, err = trawl.Run(cmd.Context(), instruction, runConfig, client)
+	}
 	if err != nil {
+		if !flags.resume {
+			fmt.Fprintf(os.Stderr,
+				"The run stopped early. Nothing is lost: continue it with:\n  trawl research --resume -o %s\n", out)
+		}
 		return err
 	}
 	fmt.Printf("rounds        : %d\n", result.Rounds)

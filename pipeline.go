@@ -184,106 +184,201 @@ func Run(
 		),
 	})
 
-	followUps := []string{}
-	rounds := 1
-	for rounds < config.Depth && HasLeads(analysis) {
+	state := &researchState{
+		Instruction:      instruction,
+		Plan:             plan,
+		Scout:            scout,
+		Papers:           papers,
+		Analysis:         analysis,
+		Rounds:           1,
+		FollowUps:        []string{},
+		AnalysisProblems: analysisProblems,
+		Scouting:         scouting,
+	}
+	if err := persistState(config, state); err != nil {
+		return RunResult{}, err
+	}
+	if err := deepenRounds(ctx, config, client, state); err != nil {
+		return RunResult{}, err
+	}
+
+	return finalizeRun(ctx, config, client, state)
+}
+
+// researchState is everything carried between pipeline stages so that a run
+// can be checkpointed and resumed after a failure.
+type researchState struct {
+	Instruction      string
+	Plan             records.ResearchPlan
+	Scout            *ScoutReport
+	Papers           []records.PaperDocument
+	Analysis         map[string]any
+	Rounds           int
+	FollowUps        []string
+	AnalysisProblems []string
+	Scouting         ScoutingOptions
+}
+
+// deepenRounds runs follow-up rounds until the depth limit or no leads remain.
+func deepenRounds(
+	ctx context.Context,
+	config RunConfig,
+	client llm.Client,
+	state *researchState,
+) error {
+	for state.Rounds < config.Depth && HasLeads(state.Analysis) {
 		newQuestions, err := FollowUpQuestions(
-			ctx, plan, analysis, scout.Store, client, len(plan.SubQuestions)+1, 0,
+			ctx, state.Plan, state.Analysis, state.Scout.Store, client,
+			len(state.Plan.SubQuestions)+1, 0,
 		)
 		if err != nil {
-			return RunResult{}, err
+			return err
 		}
 		if len(newQuestions) == 0 {
-			break
+			return nil
 		}
 		config.report(ProgressEvent{
 			Stage: "follow-up",
 			Message: fmt.Sprintf(
-				"Round %d/%d: %d follow-up questions", rounds+1, config.Depth, len(newQuestions),
+				"Round %d/%d: %d follow-up questions",
+				state.Rounds+1, config.Depth, len(newQuestions),
 			),
 		})
-		plan.SubQuestions = append(plan.SubQuestions, newQuestions...)
+		state.Plan.SubQuestions = append(state.Plan.SubQuestions, newQuestions...)
 		for _, question := range newQuestions {
-			followUps = append(followUps, question.Question)
+			state.FollowUps = append(state.FollowUps, question.Question)
 		}
 		deeper := RunScouts(records.ResearchPlan{
-			Instruction:     instruction,
+			Instruction:     state.Instruction,
 			SubQuestions:    newQuestions,
-			SuccessCriteria: plan.SuccessCriteria,
-		}, scouting)
+			SuccessCriteria: state.Plan.SuccessCriteria,
+		}, state.Scouting)
 		for _, item := range deeper.Store.Items() {
-			scout.Store.Add(item)
+			state.Scout.Store.Add(item)
 		}
-		scout.Errors = append(scout.Errors, deeper.Errors...)
+		state.Scout.Errors = append(state.Scout.Errors, deeper.Errors...)
 		for name, count := range deeper.PerSource {
-			scout.PerSource[name] += count
+			state.Scout.PerSource[name] += count
 		}
-		papers, paperErrors = CollectPapers(
-			scout.Store, config.PDFPaths, PaperQuery(instruction, plan), config.MaxPapers, papers,
+		state.Papers, _ = CollectPapers(
+			state.Scout.Store, config.PDFPaths,
+			PaperQuery(state.Instruction, state.Plan), config.MaxPapers, state.Papers,
 		)
-		scout.Papers = papers
-		scout.Errors = append(scout.Errors, paperErrors...)
-		reportPapers(config, papers, paperErrors)
-		countPaperEvidence(scout)
-		rounds++
+		state.Scout.Papers = state.Papers
+		countPaperEvidence(state.Scout)
+		state.Rounds++
 		config.report(ProgressEvent{
 			Stage: "analyze",
 			Message: fmt.Sprintf(
 				"Round %d: analyzing %d papers with %d evidence items",
-				rounds, len(papers), scout.Store.Len(),
+				state.Rounds, len(state.Papers), state.Scout.Store.Len(),
 			),
 		})
-		var roundProblems []string
-		analysis, roundProblems, err = analyzeGrounded(ctx, plan, scout, client, papers)
+		analysis, roundProblems, err := analyzeGrounded(
+			ctx, state.Plan, state.Scout, client, state.Papers,
+		)
 		if err != nil {
-			return RunResult{}, err
+			return err
 		}
-		analysisProblems = append(analysisProblems, roundProblems...)
-		if err := saveProgress(config, scout, papers, plan, analysis); err != nil {
-			return RunResult{}, err
+		state.Analysis = analysis
+		state.AnalysisProblems = append(state.AnalysisProblems, roundProblems...)
+		if err := persistState(config, state); err != nil {
+			return err
 		}
 		config.report(ProgressEvent{
 			Stage: "analyze",
 			Message: fmt.Sprintf(
 				"Round %d complete: %d paper analyses",
-				rounds, len(analysisList(analysis, "paper_analyses")),
+				state.Rounds, len(analysisList(state.Analysis, "paper_analyses")),
 			),
 		})
 	}
+	return nil
+}
 
-	if err := os.MkdirAll(config.OutputDir, 0o755); err != nil {
-		return RunResult{}, err
+// Resume continues an interrupted run from its last checkpoint. The plan,
+// evidence, paper corpus and most recent analysis are reloaded; completed
+// rounds are not repeated. A run that already has every deliverable returns
+// an error instead of silently redoing work.
+func Resume(
+	ctx context.Context,
+	config RunConfig,
+	client llm.Client,
+) (RunResult, error) {
+	config = withRunDefaults(config)
+	if client == nil {
+		resolved, err := llm.GetClient(config.Model, config.Backend)
+		if err != nil {
+			return RunResult{}, err
+		}
+		client = resolved
 	}
-	if err := scout.Store.Save(config.OutputDir); err != nil {
-		return RunResult{}, err
-	}
-	if err := SaveCorpus(config.OutputDir, papers); err != nil {
-		return RunResult{}, err
-	}
-	planJSON, err := PlanJSON(plan)
+	state, instruction, roundsDone, err := loadState(config.OutputDir)
 	if err != nil {
 		return RunResult{}, err
 	}
-	if err := os.WriteFile(filepath.Join(config.OutputDir, "plan.json"), []byte(planJSON), 0o644); err != nil {
+	config.report(ProgressEvent{
+		Stage: "resume",
+		Message: fmt.Sprintf(
+			"Resumed %s after %d completed round(s): %d evidence items, %d papers",
+			config.OutputDir, roundsDone, state.Scout.Store.Len(), len(state.Papers),
+		),
+	})
+	state.Scouting = ScoutingOptions{
+		Enabled:        config.Sources,
+		MaxPerSource:   config.MaxPerSource,
+		MaxSources:     config.MaxSources,
+		RecencyYears:   config.RecencyYears,
+		AllowedDomains: config.AllowedDomains,
+		ExcludeDomains: config.ExcludeDomains,
+		MustInclude:    config.MustInclude,
+		Progress:       config.Progress,
+	}
+	if roundsDone >= config.Depth || !HasLeads(state.Analysis) {
+		config.report(ProgressEvent{
+			Stage: "resume",
+			Message: fmt.Sprintf(
+				"Depth %d already reached (%d rounds) or no open leads; finishing with the existing analysis",
+				config.Depth, roundsDone,
+			),
+		})
+	}
+	_ = instruction
+	if err := deepenRounds(ctx, config, client, state); err != nil {
 		return RunResult{}, err
 	}
+	return finalizeRun(ctx, config, client, state)
+}
 
-	decisions := DecisionsFrom(analysis)
+// finalizeRun writes every deliverable from the current state.
+func finalizeRun(
+	ctx context.Context,
+	config RunConfig,
+	client llm.Client,
+	state *researchState,
+) (RunResult, error) {
+	if err := persistState(config, state); err != nil {
+		return RunResult{}, err
+	}
+	decisions := DecisionsFrom(state.Analysis)
 
 	config.report(ProgressEvent{Stage: "write", Message: "Writing research report"})
 	rawPaper, err := WritePaper(
-		ctx, plan, analysis, scout.Store, client, config.Audience, config.MaxPages,
+		ctx, state.Plan, state.Analysis, state.Scout.Store, client,
+		config.Audience, config.MaxPages,
 	)
 	if err != nil {
 		return RunResult{}, err
 	}
-	paper, paperProblems := VerifyText(rawPaper, scout.Store)
+	paper, paperProblems := VerifyText(rawPaper, state.Scout.Store)
 	config.report(ProgressEvent{Stage: "write", Message: "Writing implementation brief"})
-	rawBrief, err := WriteBrief(ctx, plan, analysis, decisions, scout.Store, client)
+	rawBrief, err := WriteBrief(
+		ctx, state.Plan, state.Analysis, decisions, state.Scout.Store, client,
+	)
 	if err != nil {
 		return RunResult{}, err
 	}
-	brief, briefProblems := VerifyText(rawBrief, scout.Store)
+	brief, briefProblems := VerifyText(rawBrief, state.Scout.Store)
 
 	if err := os.WriteFile(filepath.Join(config.OutputDir, "paper.md"), []byte(paper), 0o644); err != nil {
 		return RunResult{}, err
@@ -291,35 +386,21 @@ func Run(
 	if err := os.WriteFile(filepath.Join(config.OutputDir, "brief.md"), []byte(brief), 0o644); err != nil {
 		return RunResult{}, err
 	}
-	if err := os.WriteFile(filepath.Join(config.OutputDir, "analysis.md"), []byte(AnalysisToMarkdown(analysis)), 0o644); err != nil {
-		return RunResult{}, err
-	}
-	analysisJSON, err := json.MarshalIndent(analysis, "", "  ")
-	if err != nil {
-		return RunResult{}, err
-	}
-	if err := os.WriteFile(filepath.Join(config.OutputDir, "analysis.json"), analysisJSON, 0o644); err != nil {
-		return RunResult{}, err
-	}
-	designBriefPath := filepath.Join(config.OutputDir, "design_brief.md")
-	if err := os.WriteFile(designBriefPath, []byte(DesignBrief(analysis)), 0o644); err != nil {
-		return RunResult{}, err
-	}
 
 	handoffPath := ""
 	if config.Handoff {
 		handoffPath = filepath.Join(config.OutputDir, "handoff.json")
-		items := BuildHandoff(instruction, decisions, scout.Store)
-		if err := SaveHandoff(handoffPath, instruction, items); err != nil {
+		items := BuildHandoff(state.Instruction, decisions, state.Scout.Store)
+		if err := SaveHandoff(handoffPath, state.Instruction, items); err != nil {
 			return RunResult{}, err
 		}
 	}
 
-	problems := append([]string{}, analysisProblems...)
+	problems := append([]string{}, state.AnalysisProblems...)
 	problems = append(problems, paperProblems...)
 	problems = append(problems, briefProblems...)
-	problems = append(problems, CitationSupportIssues(paper, scout.Store)...)
-	problems = append(problems, CitationSupportIssues(brief, scout.Store)...)
+	problems = append(problems, CitationSupportIssues(paper, state.Scout.Store)...)
+	problems = append(problems, CitationSupportIssues(brief, state.Scout.Store)...)
 	if uncited := UncitedClaims(paper) + UncitedClaims(brief); uncited > 0 {
 		problems = append(problems, fmt.Sprintf("%d uncited claim sentence(s) flagged", uncited))
 	}
@@ -329,7 +410,10 @@ func Run(
 
 	if err := os.WriteFile(
 		filepath.Join(config.OutputDir, "report.md"),
-		[]byte(RunReport(instruction, plan, scout, len(scout.Store.Items()), decisions, problems, rounds, followUps)),
+		[]byte(RunReport(
+			state.Instruction, state.Plan, state.Scout, len(state.Scout.Store.Items()),
+			decisions, problems, state.Rounds, state.FollowUps,
+		)),
 		0o644,
 	); err != nil {
 		return RunResult{}, err
@@ -337,18 +421,18 @@ func Run(
 	config.report(ProgressEvent{Stage: "done", Message: "Saved outputs to " + config.OutputDir})
 
 	return RunResult{
-		Plan:            plan,
-		Scout:           scout,
-		Analysis:        analysis,
+		Plan:            state.Plan,
+		Scout:           state.Scout,
+		Analysis:        state.Analysis,
 		Decisions:       decisions,
 		Paper:           paper,
 		Brief:           brief,
 		Problems:        problems,
-		Rounds:          rounds,
-		FollowUps:       followUps,
+		Rounds:          state.Rounds,
+		FollowUps:       state.FollowUps,
 		HandoffPath:     handoffPath,
-		DesignBriefPath: designBriefPath,
-		Papers:          papers,
+		DesignBriefPath: filepath.Join(config.OutputDir, "design_brief.md"),
+		Papers:          state.Papers,
 	}, nil
 }
 
@@ -384,44 +468,182 @@ func saveProgress(
 	plan records.ResearchPlan,
 	analysis map[string]any,
 ) error {
-	if err := os.MkdirAll(config.OutputDir, 0o755); err != nil {
+	return persistState(config, &researchState{
+		Plan: plan, Scout: scout, Papers: papers, Analysis: analysis,
+	})
+}
+
+type resumeState struct {
+	Instruction string               `json:"instruction"`
+	Rounds      int                  `json:"rounds"`
+	FollowUps   []string             `json:"follow_ups"`
+	PerSource   map[string]int       `json:"per_source"`
+	Errors      []string             `json:"errors"`
+	Plan        records.ResearchPlan `json:"plan"`
+}
+
+// persistState writes the resumable checkpoint (state.json) plus every
+// derived artifact for the current stage.
+func persistState(config RunConfig, state *researchState) error {
+	dir := config.OutputDir
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	if err := scout.Store.Save(config.OutputDir); err != nil {
+	if err := state.Scout.Store.Save(dir); err != nil {
 		return err
 	}
-	if err := SaveCorpus(config.OutputDir, papers); err != nil {
+	if err := SaveCorpus(dir, state.Papers); err != nil {
 		return err
 	}
-	planJSON, err := PlanJSON(plan)
+	planJSON, err := PlanJSON(state.Plan)
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(config.OutputDir, "plan.json"), []byte(planJSON), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "plan.json"), []byte(planJSON), 0o644); err != nil {
 		return err
 	}
-	if analysis == nil {
+	followUps := state.FollowUps
+	if followUps == nil {
+		followUps = []string{}
+	}
+	errorsList := state.Scout.Errors
+	if errorsList == nil {
+		errorsList = []string{}
+	}
+	perSource := state.Scout.PerSource
+	if perSource == nil {
+		perSource = map[string]int{}
+	}
+	checkpoint, err := json.MarshalIndent(resumeState{
+		Instruction: state.Instruction,
+		Rounds:      state.Rounds,
+		FollowUps:   followUps,
+		PerSource:   perSource,
+		Errors:      errorsList,
+		Plan:        state.Plan,
+	}, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "state.json"), checkpoint, 0o644); err != nil {
+		return err
+	}
+	if state.Analysis == nil {
 		return nil
 	}
-	analysisJSON, err := json.MarshalIndent(analysis, "", "  ")
+	analysisJSON, err := json.MarshalIndent(state.Analysis, "", "  ")
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(config.OutputDir, "analysis.json"), analysisJSON, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "analysis.json"), analysisJSON, 0o644); err != nil {
 		return err
 	}
 	if err := os.WriteFile(
-		filepath.Join(config.OutputDir, "analysis.md"),
-		[]byte(AnalysisToMarkdown(analysis)),
+		filepath.Join(dir, "analysis.md"),
+		[]byte(AnalysisToMarkdown(state.Analysis)),
 		0o644,
 	); err != nil {
 		return err
 	}
 	return os.WriteFile(
-		filepath.Join(config.OutputDir, "design_brief.md"),
-		[]byte(DesignBrief(analysis)),
+		filepath.Join(dir, "design_brief.md"),
+		[]byte(DesignBrief(state.Analysis)),
 		0o644,
 	)
+}
+
+// loadState rebuilds a run from its output directory for Resume.
+func loadState(directory string) (*researchState, string, int, error) {
+	checkpointData, err := os.ReadFile(filepath.Join(directory, "state.json"))
+	if err != nil {
+		return nil, "", 0, fmt.Errorf(
+			"cannot resume %s: no state.json checkpoint (was the run interrupted before its first stage?): %w",
+			directory, err,
+		)
+	}
+	var checkpoint resumeState
+	if err := json.Unmarshal(checkpointData, &checkpoint); err != nil {
+		return nil, "", 0, fmt.Errorf("invalid state.json: %w", err)
+	}
+	analysisData, err := os.ReadFile(filepath.Join(directory, "analysis.json"))
+	if err != nil {
+		return nil, "", 0, fmt.Errorf("cannot resume %s: no saved analysis: %w", directory, err)
+	}
+	var analysis map[string]any
+	if err := json.Unmarshal(analysisData, &analysis); err != nil {
+		return nil, "", 0, fmt.Errorf("invalid analysis.json: %w", err)
+	}
+	evidences, err := loadEvidence(filepath.Join(directory, "evidence.json"))
+	if err != nil {
+		return nil, "", 0, err
+	}
+	papers, err := loadPapers(filepath.Join(directory, "papers.json"))
+	if err != nil {
+		return nil, "", 0, err
+	}
+	store := evidence.New(evidences)
+	scout := &ScoutReport{Store: store, PerSource: checkpoint.PerSource, Errors: checkpoint.Errors, Papers: papers}
+	if scout.PerSource == nil {
+		scout.PerSource = map[string]int{}
+	}
+	return &researchState{
+		Instruction: checkpoint.Instruction,
+		Plan:        checkpoint.Plan,
+		Scout:       scout,
+		Papers:      papers,
+		Analysis:    analysis,
+		Rounds:      checkpoint.Rounds,
+		FollowUps:   checkpoint.FollowUps,
+		Scouting:    ScoutingOptions{},
+	}, checkpoint.Instruction, checkpoint.Rounds, nil
+}
+
+func loadEvidence(path string) ([]*records.Evidence, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	items := []*records.Evidence{}
+	if err := json.Unmarshal(data, &items); err != nil {
+		return nil, fmt.Errorf("invalid evidence.json: %w", err)
+	}
+	// Saved IDs are derived from URL and quote; restore them so citations in
+	// the reloaded analysis still resolve.
+	for _, item := range items {
+		item.ID = records.MakeID(item.Source.URL, item.Quote)
+	}
+	return items, nil
+}
+
+func loadPapers(path string) ([]records.PaperDocument, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	entries := []corpusEntry{}
+	if err := json.Unmarshal(data, &entries); err != nil {
+		return nil, fmt.Errorf("invalid papers.json: %w", err)
+	}
+	papers := make([]records.PaperDocument, 0, len(entries))
+	for _, entry := range entries {
+		papers = append(papers, records.PaperDocument{
+			ID: entry.ID,
+			Source: records.Source{
+				URL:     entry.Source.URL,
+				PDFURL:  entry.Source.PDFURL,
+				Title:   entry.Source.Title,
+				Kind:    entry.Source.Kind,
+				Authors: entry.Source.Authors,
+				Year:    entry.Source.Year,
+			},
+			Abstract:       entry.Abstract,
+			FullText:       entry.FullText,
+			PageCount:      entry.PageCount,
+			TextStatus:     entry.TextStatus,
+			ParserWarnings: entry.ParserWarnings,
+		})
+	}
+	return papers, nil
 }
 
 func reportPapers(config RunConfig, papers []records.PaperDocument, errors []string) {

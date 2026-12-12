@@ -178,7 +178,14 @@ trawl research "topic" --dry-run              # resolved config + backend, no ne
 trawl research "topic" --review               # edit the generated plan before running
 trawl research "topic" --preset deep          # quick | survey | deep
 trawl research "topic" --recency-years 3 --max-sources 50 --audience executive
+trawl research --resume -o runs\topic        # continue an interrupted run
 ```
+
+Runs are checkpointed after scouting and after every analysis round
+(`state.json` plus the derived artifacts). If a run stops early - for example
+a dropped model connection - nothing is lost: `--resume` reloads the plan,
+evidence, papers and latest analysis and continues from the unfinished round
+instead of repeating completed work.
 
 While a run is in progress, trawl streams stage events to stderr: planning,
 each scout job as it starts and finishes (`[scout 3/15] arxiv [Q2]: 2 evidence`),
