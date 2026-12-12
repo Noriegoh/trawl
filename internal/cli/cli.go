@@ -21,8 +21,9 @@ import (
 	"github.com/Noriegoh/trawl/internal/records"
 )
 
-// Version is the CLI version string.
-const Version = "0.1.0"
+// Version is the CLI version string. Release builds override it with
+// -ldflags "-X github.com/Noriegoh/trawl/internal/cli.Version=<tag>".
+var Version = "0.1.0-dev"
 
 // New builds the root command tree.
 func New() *cobra.Command {

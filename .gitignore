@@ -3,3 +3,4 @@ trawl.exe
 /trawl
 experiments/gi-baseline/check
 .env
+dist/

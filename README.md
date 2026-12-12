@@ -28,11 +28,19 @@ flowchart LR
 
 ## Install
 
-Requires Go 1.24+. Build a single self-contained binary (no Python or local
-runtime setup needed):
+Requires Go 1.25+. Prebuilt binaries for Windows, Linux and macOS
+(amd64 and arm64) are attached to each
+[GitHub release](https://github.com/Noriegoh/trawl/releases); unzip and put
+`trawl` on your `PATH`.
+
+Alternatively install or build from source (a single self-contained binary,
+with no Python or local runtime setup):
 
 ```powershell
+go install github.com/Noriegoh/trawl/cmd/trawl@latest
+# or, from a checkout:
 go build -o trawl.exe ./cmd/trawl
+trawl --version
 ```
 
 Or run it directly during development:
@@ -269,3 +277,9 @@ Optional keys: `TAVILY_API_KEY` (enables the web scout), `GITHUB_TOKEN` (higher 
 ```powershell
 go test ./...
 ```
+
+CI runs `gofmt`, the test suite, and a build on Windows, macOS and Linux.
+
+## License
+
+[MIT](LICENSE)
