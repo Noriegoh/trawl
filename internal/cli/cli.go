@@ -16,6 +16,7 @@ import (
 	trawl "github.com/Noriegoh/trawl"
 	"github.com/Noriegoh/trawl/internal/config"
 	"github.com/Noriegoh/trawl/internal/llm"
+	"github.com/Noriegoh/trawl/internal/mcpserver"
 	"github.com/Noriegoh/trawl/internal/records"
 )
 
@@ -32,8 +33,19 @@ func New() *cobra.Command {
 		SilenceErrors: true, // main prints the error once
 	}
 	root.AddCommand(newResearchCommand(), newDoctorCommand(), newInitCommand(),
-		newScoutsCommand(), newHandoffCommand())
+		newScoutsCommand(), newHandoffCommand(), newMCPCommand())
 	return root
+}
+
+// newMCPCommand serves trawl's tools over the Model Context Protocol on stdio.
+func newMCPCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "mcp",
+		Short: "Run the MCP server on stdio for agent hosts",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return mcpserver.Serve(cmd.Context(), Version)
+		},
+	}
 }
 
 type researchFlags struct {
@@ -174,21 +186,9 @@ func runResearch(cmd *cobra.Command, args []string, flags *researchFlags) error 
 
 	presetPlan := []records.SubQuestion{}
 	if flags.taskFile != "" {
-		planEntries, err := config.TaskPlan(flags.taskFile)
+		presetPlan, err = config.TaskSubQuestions(flags.taskFile)
 		if err != nil {
 			return err
-		}
-		for index, entry := range planEntries {
-			question, _ := entry["question"].(string)
-			if question == "" {
-				continue
-			}
-			id, _ := entry["id"].(string)
-			if id == "" {
-				id = fmt.Sprintf("Q%d", index+1)
-			}
-			rationale, _ := entry["rationale"].(string)
-			presetPlan = append(presetPlan, records.SubQuestion{ID: id, Question: question, Rationale: rationale})
 		}
 	}
 
@@ -209,8 +209,7 @@ func runResearch(cmd *cobra.Command, args []string, flags *researchFlags) error 
 
 	out := settings.Output
 	if out == "" {
-		stamp := strings.ReplaceAll(strings.ReplaceAll(records.NowISO(), ":", ""), "-", "")
-		out = filepath.Join("runs", stamp)
+		out = trawl.DefaultRunDir()
 	}
 	runConfig := trawl.RunConfig{
 		OutputDir:      out,

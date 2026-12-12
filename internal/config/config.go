@@ -15,6 +15,8 @@ import (
 	"strings"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/Noriegoh/trawl/internal/records"
 )
 
 // AllSources are the built-in scouts.
@@ -329,6 +331,30 @@ func TaskInstruction(path string) string {
 	}
 	instruction, _ := task["instruction"].(string)
 	return instruction
+}
+
+// TaskSubQuestions returns pre-approved sub-questions from a task file, with
+// stable IDs and rationale. Both the CLI and the MCP server use this so a task
+// file behaves the same everywhere.
+func TaskSubQuestions(path string) ([]records.SubQuestion, error) {
+	entries, err := TaskPlan(path)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]records.SubQuestion, 0, len(entries))
+	for index, entry := range entries {
+		question, _ := entry["question"].(string)
+		if question == "" {
+			continue
+		}
+		id, _ := entry["id"].(string)
+		if id == "" {
+			id = fmt.Sprintf("Q%d", index+1)
+		}
+		rationale, _ := entry["rationale"].(string)
+		out = append(out, records.SubQuestion{ID: id, Question: question, Rationale: rationale})
+	}
+	return out, nil
 }
 
 // TaskPlan returns pre-approved sub-questions from a task file.

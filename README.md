@@ -61,6 +61,29 @@ result, err := trawl.Run(
 )
 ```
 
+## Agent integration (MCP)
+
+`trawl mcp` runs a Model Context Protocol server on stdio, so any MCP-capable
+agent host can start background research and act on the results:
+
+```json
+{
+  "servers": {
+    "trawl": { "type": "stdio", "command": "trawl", "args": ["mcp"] }
+  }
+}
+```
+
+Tools: `trawl_research_start`, `trawl_research_status`, `trawl_research_result`,
+`trawl_research_cancel`, `trawl_handoff` (list/show/approve/reject/done),
+`trawl_inspect_run`, `trawl_scouts`, and `trawl_doctor`. Research runs in the
+background and returns a `run_id`, so an agent polls status instead of blocking
+on a long call; progress events are included in each status snapshot.
+
+A ready-to-use agent skill lives at [skills/trawl/SKILL.md](skills/trawl/SKILL.md):
+it explains when to call trawl and which output files to read (and which to
+ignore).
+
 ## Use
 
 ```powershell

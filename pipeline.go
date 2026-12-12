@@ -60,6 +60,12 @@ func (c RunConfig) report(event ProgressEvent) {
 	}
 }
 
+// DefaultRunDir is runs/<UTC timestamp> with path separators removed.
+func DefaultRunDir() string {
+	stamp := strings.ReplaceAll(strings.ReplaceAll(records.NowISO(), ":", ""), "-", "")
+	return filepath.Join("runs", stamp)
+}
+
 // DefaultRunConfig returns the same defaults as the CLI for one output dir.
 func DefaultRunConfig(outputDir string) RunConfig {
 	return RunConfig{
