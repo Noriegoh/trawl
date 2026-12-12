@@ -29,9 +29,10 @@ var (
 // SemanticScholarScout searches the Graph API for papers and abstracts.
 func SemanticScholarScout(question string, ctx *Context) ([]*records.Evidence, error) {
 	terms := Keywords(question)
-	modifiers := map[string]bool{"advanced": true, "simulation": true, "simulations": true}
-	topicTerms := filterTerms(ctx.Anchor, modifiers)
-	queryTerms := dedupe(append(append([]string{}, topicTerms...), terms...))
+	// The Graph API ranks by relevance, so pass the topic anchor plus the
+	// question's own terms. No hand-tuned modifier list: the same code must
+	// work for any instruction.
+	queryTerms := dedupe(append(append([]string{}, ctx.Anchor...), terms...))
 	if len(queryTerms) > 8 {
 		queryTerms = queryTerms[:8]
 	}

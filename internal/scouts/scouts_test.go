@@ -46,7 +46,8 @@ func TestTopSentencesDedupesAndRanksRelevance(t *testing.T) {
 	}
 }
 
-func TestArxivSearchRequiresCoreTermsNotModifierPhrase(t *testing.T) {
+func arxivQueryFor(t *testing.T, anchor []string) string {
+	t.Helper()
 	var gotQuery string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotQuery = r.URL.Query().Get("search_query")
@@ -57,15 +58,25 @@ func TestArxivSearchRequiresCoreTermsNotModifierPhrase(t *testing.T) {
 	arxivAPI = server.URL
 	t.Cleanup(func() { arxivAPI = previous })
 
-	ctx := &Context{
-		MaxPerSource: 3,
-		Anchor:       []string{"advanced", "gpu-based", "hydraulic", "erosion", "simulation"},
-	}
-	if _, err := ArxivScout("Advanced GPU-based hydraulic erosion simulation", ctx); err != nil {
+	if _, err := ArxivScout("ignored", &Context{MaxPerSource: 3, Anchor: anchor}); err != nil {
 		t.Fatal(err)
 	}
-	if gotQuery != "all:hydraulic AND all:erosion" {
-		t.Fatalf("unexpected arXiv query: %q", gotQuery)
+	return gotQuery
+}
+
+func TestArxivSearchUsesEveryAnchorTermAsOR(t *testing.T) {
+	got := arxivQueryFor(t, []string{"hydraulic", "erosion", "hydraulic"})
+	if got != "all:hydraulic OR all:erosion" {
+		t.Fatalf("unexpected arXiv query: %q", got)
+	}
+}
+
+func TestArxivSearchIsNotTunedToAnyInstruction(t *testing.T) {
+	// An unrelated domain must produce a sensible query with no code changes:
+	// no modifier list may quietly drop or force terms.
+	got := arxivQueryFor(t, []string{"quantum", "error", "correction"})
+	if got != "all:quantum OR all:error OR all:correction" {
+		t.Fatalf("unexpected arXiv query: %q", got)
 	}
 }
 

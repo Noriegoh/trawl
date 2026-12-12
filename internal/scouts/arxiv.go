@@ -34,28 +34,19 @@ func ArxivScout(question string, ctx *Context) ([]*records.Evidence, error) {
 	if len(anchor) == 0 {
 		anchor = terms
 	}
-	// Search the core topic terms rather than a modifier phrase: requiring
-	// "advanced GPU-based" alongside "hydraulic" finds nothing.
-	modifiers := map[string]bool{"advanced": true, "gpu-based": true, "simulation": true, "simulations": true}
-	gate := filterTerms(anchor, modifiers)
-	if len(gate) == 0 {
-		gate = anchor
-	}
-	queryTerms := gate
-	if len(queryTerms) > 2 {
-		queryTerms = queryTerms[:2]
-	}
-	if len(queryTerms) == 0 && len(terms) > 0 {
-		queryTerms = terms
-		if len(queryTerms) > 2 {
-			queryTerms = queryTerms[:2]
-		}
+	// Match ANY anchor term and let arXiv's relevance sort plus the overlap
+	// gate below narrow the results. Requiring every term (or a hand-picked
+	// subset) fails on ordinary phrasings, and a hardcoded modifier list would
+	// be tuned to one instruction rather than work for every query.
+	queryTerms := dedupe(anchor)
+	if len(queryTerms) == 0 {
+		queryTerms = dedupe(terms)
 	}
 	parts := make([]string, 0, len(queryTerms))
 	for _, term := range queryTerms {
 		parts = append(parts, "all:"+term)
 	}
-	queryText := strings.Join(parts, " AND ")
+	queryText := strings.Join(parts, " OR ")
 	if queryText == "" {
 		queryText = question
 	}
@@ -84,7 +75,7 @@ func ArxivScout(question string, ctx *Context) ([]*records.Evidence, error) {
 	for _, entry := range feed.Entries {
 		title := collapse(entry.Title)
 		summary := collapse(entry.Summary)
-		if !IsRelevant(title+" "+summary, gate) {
+		if !IsRelevant(title+" "+summary, anchor) {
 			continue
 		}
 		year := ""
@@ -125,16 +116,6 @@ func ArxivScout(question string, ctx *Context) ([]*records.Evidence, error) {
 }
 
 func collapse(text string) string { return strings.Join(strings.Fields(text), " ") }
-
-func filterTerms(terms []string, excluded map[string]bool) []string {
-	out := make([]string, 0, len(terms))
-	for _, term := range terms {
-		if !excluded[term] {
-			out = append(out, term)
-		}
-	}
-	return out
-}
 
 func isDigits(text string) bool {
 	if text == "" {
