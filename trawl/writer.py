@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 
 from .evidence import EvidenceStore
-from .llm import LLMClient
+from .llm import LLMClient, LLMError
 from .records import Decision, ResearchPlan
 
 PAPER_SYSTEM = """You are the writing stage of a rigorous research agent.
@@ -61,7 +61,7 @@ def write_paper(
         f"Analysis:\n{_analysis_md(analysis)}\n\n"
         f"Evidence:\n{store.to_markdown()}"
     )
-    return llm.complete(PAPER_SYSTEM, user, max_output_tokens=8000)
+    return _complete_nonempty(llm, PAPER_SYSTEM, user, 8000, "research report")
 
 
 def write_brief(
@@ -77,7 +77,32 @@ def write_brief(
         f"Proposed decisions:\n{_decisions_md(decisions)}\n\n"
         f"Evidence:\n{store.to_markdown()}"
     )
-    return llm.complete(BRIEF_SYSTEM, user, max_output_tokens=5000)
+    return _complete_nonempty(llm, BRIEF_SYSTEM, user, 5000, "implementation brief")
+
+
+def _complete_nonempty(
+    llm: LLMClient,
+    system: str,
+    user: str,
+    max_output_tokens: int,
+    deliverable: str,
+) -> str:
+    """Retry an empty completion once, then fail instead of saving an empty file."""
+    text = llm.complete(system, user, max_output_tokens=max_output_tokens)
+    if text.strip():
+        return text
+    retry_user = (
+        f"{user}\n\n"
+        f"Your previous response was empty. Return the complete Markdown "
+        f"{deliverable} now, following every rule above."
+    )
+    text = llm.complete(system, retry_user, max_output_tokens=max_output_tokens)
+    if not text.strip():
+        raise LLMError(
+            f"The model returned an empty {deliverable} twice; no output was saved. "
+            "Check the endpoint's output limit and model response."
+        )
+    return text
 
 
 def _analysis_md(analysis: dict) -> str:

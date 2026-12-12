@@ -1,6 +1,9 @@
 import json
 import re
 
+import pytest
+
+from trawl.llm import LLMError
 from trawl.pipeline import RunConfig, run
 from trawl.pipeline import _ground_analysis
 from trawl.planner import make_plan
@@ -150,6 +153,55 @@ def test_dig_deeper_adds_a_round_when_gaps_exist(tmp_path):
     assert len(result.plan.sub_questions) == 2
     assert llm.analyses == 2
     assert "Follow-up questions" in (tmp_path / "report.md").read_text(encoding="utf-8")
+
+
+class EmptyFirstWriterLLM(FakeLLM):
+    def __init__(self) -> None:
+        super().__init__()
+        self.empty_writes = 1
+
+    def complete(
+        self, system: str, user: str, max_output_tokens: int | None = 4096
+    ) -> str:
+        if "writing stage" in system and self.empty_writes:
+            self.empty_writes -= 1
+            return "   \n"
+        return super().complete(system, user, max_output_tokens)
+
+
+class AlwaysEmptyWriterLLM(FakeLLM):
+    def complete(
+        self, system: str, user: str, max_output_tokens: int | None = 4096
+    ) -> str:
+        if "writing stage" in system:
+            return ""
+        return super().complete(system, user, max_output_tokens)
+
+
+def test_empty_writer_output_is_retried_before_saving(tmp_path):
+    llm = EmptyFirstWriterLLM()
+
+    result = run(
+        "what is rope",
+        RunConfig(output_dir=tmp_path, sources=[], max_per_source=1, handoff=False),
+        llm=llm,
+    )
+
+    assert llm.empty_writes == 0
+    assert result.paper.strip()
+    assert (tmp_path / "paper.md").read_text(encoding="utf-8").strip()
+
+
+def test_empty_writer_output_fails_without_saving(tmp_path):
+    with pytest.raises(LLMError, match="empty research report twice"):
+        run(
+            "what is rope",
+            RunConfig(output_dir=tmp_path, sources=[], max_per_source=1, handoff=False),
+            llm=AlwaysEmptyWriterLLM(),
+        )
+
+    assert not (tmp_path / "paper.md").exists()
+    assert not (tmp_path / "brief.md").exists()
 
 
 def test_no_handoff_flag_skips_files(tmp_path):
