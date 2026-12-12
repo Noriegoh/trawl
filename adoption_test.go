@@ -53,21 +53,24 @@ func validAdoptionReport() map[string]any {
 	}
 }
 
-func TestCollectImplementationFilesSkipsHeavyDirectoriesAndUnknownTypes(t *testing.T) {
+func TestCollectImplementationFilesSkipsHeavyDirectoriesAndBinaryFiles(t *testing.T) {
 	dir := t.TempDir()
-	write := func(relative, content string) {
+	write := func(relative string, content []byte) {
 		path := filepath.Join(dir, relative)
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		if err := os.WriteFile(path, content, 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	write("README.md", "# Implementation")
-	write("src/main.js", "const x = 1;")
-	write("node_modules/pkg/huge.js", "ignored")
-	write("assets/image.png", "binary")
+	write("README.md", []byte("# Implementation"))
+	write("src/main.js", []byte("const x = 1;"))
+	// Any language is accepted; only content decides.
+	write("src/solver.rs", []byte("fn main() {}"))
+	write("Makefile", []byte("all:\n\tgo build ./...\n"))
+	write("node_modules/pkg/huge.js", []byte("ignored"))
+	write("assets/image.png", []byte{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x01})
 
 	text, files, err := CollectImplementationFiles(dir, 0)
 	if err != nil {
@@ -76,13 +79,13 @@ func TestCollectImplementationFilesSkipsHeavyDirectoriesAndUnknownTypes(t *testi
 	if strings.Contains(text, "node_modules") || strings.Contains(text, "image.png") {
 		t.Fatalf("unexpected files in review text:\n%s", text)
 	}
-	for _, want := range []string{"### README.md", "### src/main.js"} {
+	for _, want := range []string{"### README.md", "### src/main.js", "### src/solver.rs", "### Makefile"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("review text missing %q:\n%s", want, text)
 		}
 	}
-	if len(files) != 2 {
-		t.Fatalf("expected 2 files, got %#v", files)
+	if len(files) != 4 {
+		t.Fatalf("expected 4 files, got %#v", files)
 	}
 }
 

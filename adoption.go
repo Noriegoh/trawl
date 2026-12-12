@@ -58,12 +58,6 @@ Return exactly one JSON object:
  "gaps":["..."],
  "next_research_questions":["..."]}`
 
-var implementationExtensions = map[string]bool{
-	".md": true, ".txt": true, ".js": true, ".mjs": true, ".cjs": true,
-	".ts": true, ".wgsl": true, ".html": true, ".css": true, ".json": true,
-	".go": true, ".py": true, ".toml": true, ".yaml": true, ".yml": true,
-}
-
 var skippedImplementationDirs = map[string]bool{
 	".git": true, "node_modules": true, "runs": true, "__pycache__": true,
 	".pytest_cache": true, "dist": true, "build": true,
@@ -89,9 +83,6 @@ func CollectImplementationFiles(
 			}
 			return nil
 		}
-		if !implementationExtensions[strings.ToLower(filepath.Ext(path))] {
-			return nil
-		}
 		info, err := entry.Info()
 		if err != nil || info.Size() > 100_000 {
 			return nil
@@ -109,7 +100,7 @@ func CollectImplementationFiles(
 	total := 0
 	for _, path := range paths {
 		data, err := os.ReadFile(path)
-		if err != nil || !utf8.Valid(data) {
+		if err != nil || !looksLikeText(data) {
 			continue
 		}
 		remaining := maxTotalChars - total
@@ -137,6 +128,25 @@ func CollectImplementationFiles(
 	return text.String(), files, nil
 }
 
+// looksLikeText reports whether data is plausibly source text. It accepts any
+// language rather than an extension allowlist: valid UTF-8 with no NUL bytes
+// and only incidental control characters.
+func looksLikeText(data []byte) bool {
+	if !utf8.Valid(data) {
+		return false
+	}
+	control := 0
+	for _, b := range data {
+		if b == 0 {
+			return false
+		}
+		if b < 0x20 && b != '\n' && b != '\r' && b != '\t' && b != '\f' && b != '\v' {
+			control++
+		}
+	}
+	return control*20 <= len(data)
+}
+
 func language(path string) string {
 	extension := strings.TrimPrefix(strings.ToLower(filepath.Ext(path)), ".")
 	switch extension {
@@ -146,6 +156,8 @@ func language(path string) string {
 		return "markdown"
 	case "yml":
 		return "yaml"
+	case "":
+		return "text"
 	}
 	return extension
 }

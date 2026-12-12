@@ -1,9 +1,9 @@
-# trawl
+# trawl (Experimental)
 
 A grounded AI research agent. You give it an instruction; it scouts the
 internet, Wikipedia, arXiv, Semantic Scholar, GitHub and local PDFs,
 fetches accessible full-text papers, analyzes them comparatively with a
-long-context model, and writes a **research report** plus an
+long-context model e.g SubQ Savant, and writes a **research report** plus an
 **implementation brief** with page-grounded evidence.
 
 The point is anti-slop: the writer can only use what the evidence store
@@ -49,7 +49,7 @@ Or run it directly during development:
 go run ./cmd/trawl research "rope scaling in long-context attention"
 ```
 
-## Use as a library (SDK)
+## Use as a library
 
 The root package is the API surface, so a Go program or agent can call the
 pipeline without the CLI:
@@ -87,6 +87,10 @@ Tools: `trawl_research_start`, `trawl_research_status`, `trawl_research_result`,
 `trawl_adoption_report`, `trawl_inspect_run`, `trawl_scouts`, and `trawl_doctor`. Research runs in the
 background and returns a `run_id`, so an agent polls status instead of blocking
 on a long call; progress events are included in each status snapshot.
+`trawl_research_start` accepts the same run settings as the CLI and config
+files (sources, local PDFs, depth/preset, per-source and source budgets,
+recency, domain filters, audience, page/paper limits, model/backend, handoff),
+plus optional `task_file` and `config_file` inputs.
 
 A ready-to-use agent skill lives at [skills/trawl/SKILL.md](skills/trawl/SKILL.md):
 it explains when to call trawl and which output files to read (and which to
@@ -239,11 +243,11 @@ implements approved items. Use `--no-handoff` to skip it.
 
 ## Model backend
 
-The intended engine is SubQ Savant, called through its OpenAI-compatible
+The intended AI model is SubQ Savant, called through its OpenAI-compatible
 Responses API (`POST /responses`). Configure it with:
 
 ```powershell
-$env:TRAWL_LLM_BASE_URL = "https://your-subq-endpoint/v1"
+$env:TRAWL_LLM_BASE_URL = "https://api.subq.ai/v1/"
 $env:TRAWL_LLM_API_KEY = "..."
 $env:TRAWL_LLM_MODEL = "subq-savant-latest"
 ```

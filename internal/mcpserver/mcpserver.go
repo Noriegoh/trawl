@@ -134,14 +134,26 @@ func Serve(ctx context.Context, version string) error {
 type emptyArgs struct{}
 
 type researchStartArgs struct {
-	Instruction string   `json:"instruction" jsonschema:"the research instruction (required unless task_file provides one)"`
-	Output      string   `json:"output,omitempty" jsonschema:"output directory; defaults to runs/<timestamp>"`
-	Sources     []string `json:"sources,omitempty" jsonschema:"scouts to enable: arxiv, wikipedia, semantic_scholar, github, web"`
-	Depth       int      `json:"depth,omitempty" jsonschema:"research rounds 1-5; more rounds dig into gaps"`
-	Preset      string   `json:"preset,omitempty" jsonschema:"quick, survey, or deep"`
-	TaskFile    string   `json:"task_file,omitempty" jsonschema:"agent task file (.json/.toml) with instruction, config, and plan"`
-	MaxPapers   int      `json:"max_papers,omitempty" jsonschema:"maximum full-text papers to analyze"`
-	Audience    string   `json:"audience,omitempty" jsonschema:"reader of the paper: engineer, researcher, executive"`
+	Instruction    string   `json:"instruction,omitempty" jsonschema:"the research instruction (required unless task_file provides one)"`
+	TaskFile       string   `json:"task_file,omitempty" jsonschema:"agent task file (.json/.toml) with instruction, config, and plan"`
+	ConfigFile     string   `json:"config_file,omitempty" jsonschema:"explicit TOML config file layered over trawl.toml"`
+	Output         string   `json:"output,omitempty" jsonschema:"output directory; defaults to runs/<timestamp>"`
+	Sources        []string `json:"sources,omitempty" jsonschema:"scouts to enable: arxiv, wikipedia, semantic_scholar, github, web, pdf"`
+	PDFs           []string `json:"pdfs,omitempty" jsonschema:"local PDF files to ingest"`
+	Depth          int      `json:"depth,omitempty" jsonschema:"research rounds 1-5; more rounds dig into gaps"`
+	Preset         string   `json:"preset,omitempty" jsonschema:"quick, survey, or deep"`
+	MaxPerSource   int      `json:"max_per_source,omitempty" jsonschema:"max evidence items per source per question"`
+	MaxSources     *int     `json:"max_sources,omitempty" jsonschema:"hard cap on unique sources; 0 = unlimited"`
+	RecencyYears   *int     `json:"recency_years,omitempty" jsonschema:"only sources from the last N years; 0 = any"`
+	AllowedDomains []string `json:"allowed_domains,omitempty" jsonschema:"restrict scouting to these domains"`
+	ExcludeDomains []string `json:"exclude_domains,omitempty" jsonschema:"skip these domains"`
+	MustInclude    []string `json:"must_include,omitempty" jsonschema:"URLs that must be included in the evidence"`
+	Handoff        *bool    `json:"handoff,omitempty" jsonschema:"write handoff.json/handoff.md (default true)"`
+	Audience       string   `json:"audience,omitempty" jsonschema:"reader of the paper: engineer, researcher, executive"`
+	MaxPages       int      `json:"max_pages,omitempty" jsonschema:"maximum pages of the generated paper"`
+	MaxPapers      int      `json:"max_papers,omitempty" jsonschema:"maximum full-text papers to analyze"`
+	Model          string   `json:"model,omitempty" jsonschema:"model name; defaults to config or TRAWL_LLM_MODEL"`
+	Backend        string   `json:"backend,omitempty" jsonschema:"LLM backend: auto, subq, openai (credentials come from env vars)"`
 }
 
 type researchStatusArgs struct {
@@ -200,14 +212,44 @@ func resolveRun(args researchStartArgs) (string, trawl.RunConfig, error) {
 	if args.Depth > 0 {
 		cliLayer["depth"] = args.Depth
 	}
+	if args.MaxPerSource > 0 {
+		cliLayer["max_per_source"] = args.MaxPerSource
+	}
+	if args.MaxSources != nil {
+		cliLayer["max_sources"] = *args.MaxSources
+	}
+	if args.RecencyYears != nil {
+		cliLayer["recency_years"] = *args.RecencyYears
+	}
+	if len(args.AllowedDomains) > 0 {
+		cliLayer["allowed_domains"] = args.AllowedDomains
+	}
+	if len(args.ExcludeDomains) > 0 {
+		cliLayer["exclude_domains"] = args.ExcludeDomains
+	}
+	if len(args.MustInclude) > 0 {
+		cliLayer["must_include"] = args.MustInclude
+	}
+	if args.Handoff != nil {
+		cliLayer["handoff"] = *args.Handoff
+	}
+	if args.MaxPages > 0 {
+		cliLayer["max_pages"] = args.MaxPages
+	}
 	if args.MaxPapers > 0 {
 		cliLayer["max_papers"] = args.MaxPapers
+	}
+	if args.Model != "" {
+		cliLayer["model"] = args.Model
+	}
+	if args.Backend != "" {
+		cliLayer["backend"] = args.Backend
 	}
 	if args.Audience != "" {
 		cliLayer["audience"] = args.Audience
 	}
 	settings, err := config.Load(config.LoadOptions{
-		CLI: cliLayer, Preset: args.Preset, TaskFile: args.TaskFile,
+		CLI: cliLayer, ConfigPath: args.ConfigFile, Preset: args.Preset, TaskFile: args.TaskFile,
 	})
 	if err != nil {
 		return "", trawl.RunConfig{}, err
@@ -238,6 +280,7 @@ func resolveRun(args researchStartArgs) (string, trawl.RunConfig, error) {
 	return instruction, trawl.RunConfig{
 		OutputDir:      outputDir,
 		Sources:        settings.Sources,
+		PDFPaths:       args.PDFs,
 		MaxPerSource:   settings.MaxPerSource,
 		Model:          settings.Model,
 		Depth:          settings.Depth,
