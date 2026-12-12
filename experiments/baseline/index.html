@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>WebGPU Hydraulic Erosion</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <canvas id="gpu"></canvas>
+
+    <aside id="panel">
+      <header>
+        <h1>Hydraulic erosion</h1>
+        <p class="sub">virtual pipes &middot; WebGPU compute</p>
+      </header>
+
+      <section>
+        <h2>Controls</h2>
+
+        <div class="row">
+          <label for="grid">Grid</label>
+          <select id="grid">
+            <option value="64">64 &times; 64</option>
+            <option value="128" selected>128 &times; 128</option>
+            <option value="192">192 &times; 192</option>
+            <option value="256">256 &times; 256</option>
+          </select>
+        </div>
+
+        <div class="row">
+          <label for="rain">Rain rate</label>
+          <input id="rain" type="range" min="0" max="0.03" step="0.0005" />
+          <output id="rain-val"></output>
+        </div>
+        <div class="row">
+          <label for="capacity">Capacity</label>
+          <input id="capacity" type="range" min="0" max="3" step="0.05" />
+          <output id="capacity-val"></output>
+        </div>
+        <div class="row">
+          <label for="erode">Erosion</label>
+          <input id="erode" type="range" min="0" max="1" step="0.05" />
+          <output id="erode-val"></output>
+        </div>
+        <div class="row">
+          <label for="deposit">Deposition</label>
+          <input id="deposit" type="range" min="0" max="1" step="0.05" />
+          <output id="deposit-val"></output>
+        </div>
+        <div class="row">
+          <label for="evap">Evaporation</label>
+          <input id="evap" type="range" min="0" max="0.2" step="0.005" />
+          <output id="evap-val"></output>
+        </div>
+        <div class="row">
+          <label for="thermal">Thermal</label>
+          <input id="thermal" type="range" min="0" max="1" step="0.05" />
+          <output id="thermal-val"></output>
+        </div>
+        <div class="row">
+          <label for="talus">Talus</label>
+          <input id="talus" type="range" min="0" max="0.02" step="0.001" />
+          <output id="talus-val"></output>
+        </div>
+        <div class="row">
+          <label for="dt">Timestep</label>
+          <input id="dt" type="range" min="0.001" max="0.05" step="0.001" />
+          <output id="dt-val"></output>
+        </div>
+        <div class="row">
+          <label for="speed">Steps / frame</label>
+          <input id="speed" type="range" min="1" max="4" step="1" value="1" />
+          <output id="speed-val">1</output>
+        </div>
+        <div class="row check">
+          <label for="auto-cfl">Auto CFL clamp</label>
+          <input id="auto-cfl" type="checkbox" />
+        </div>
+
+        <div class="buttons">
+          <button id="play">Pause</button>
+          <button id="step">Step</button>
+          <button id="reset">Reset</button>
+        </div>
+      </section>
+
+      <section>
+        <h2>Diagnostics</h2>
+        <dl id="stats">
+          <dt>Grid</dt><dd id="stat-grid">-</dd>
+          <dt>FPS</dt><dd id="stat-fps">-</dd>
+          <dt>Steps</dt><dd id="stat-steps">-</dd>
+          <dt>Water mass</dt><dd id="stat-water">-</dd>
+          <dt>Sediment mass</dt><dd id="stat-sediment">-</dd>
+          <dt>Terrain &Delta;</dt><dd id="stat-terrain">-</dd>
+          <dt>CFL</dt><dd id="stat-cfl">-</dd>
+          <dt>dt</dt><dd id="stat-dt">-</dd>
+        </dl>
+      </section>
+
+      <section>
+        <h2>GPU vs CPU validation</h2>
+        <button id="validate">Run 64&times;64 one-step comparison</button>
+        <pre id="validation">Not run yet.</pre>
+      </section>
+
+      <footer>
+        Drag to orbit, scroll to zoom. Serve this folder over HTTP
+        (<code>python -m http.server</code>) &mdash; WebGPU and module loading
+        do not work from <code>file://</code>.
+      </footer>
+    </aside>
+
+    <script type="module" src="js/main.js"></script>
+  </body>
+</html>
