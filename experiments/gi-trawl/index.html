@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>WebGPU GI - path tracing with temporal accumulation</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --panel: rgba(16, 18, 22, 0.86);
+      --ink: #e8eaf0;
+      --muted: #9aa3b2;
+      --accent: #ffb347;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: #05060a; color: var(--ink); }
+    body { font: 13px/1.45 ui-monospace, "Cascadia Code", Consolas, monospace; overflow: hidden; }
+    #gpu { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+    #gpu:active { cursor: grabbing; }
+    .panel {
+      position: fixed; top: 12px; left: 12px; width: 280px; padding: 12px;
+      background: var(--panel); border: 1px solid #262b36; border-radius: 10px;
+      backdrop-filter: blur(6px); max-height: calc(100% - 24px); overflow: auto;
+    }
+    .panel h1 { margin: 0 0 8px; font-size: 13px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--accent); }
+    .row { display: grid; grid-template-columns: 74px 1fr 42px; align-items: center; gap: 8px; margin: 7px 0; }
+    .row label { color: var(--muted); }
+    .row output { text-align: right; color: var(--ink); }
+    input[type="range"] { width: 100%; accent-color: var(--accent); }
+    select, button {
+      background: #1b1f28; color: var(--ink); border: 1px solid #333a48;
+      border-radius: 6px; padding: 4px 6px; font: inherit; width: 100%;
+    }
+    button { cursor: pointer; }
+    button:hover { border-color: var(--accent); }
+    .check { display: flex; align-items: center; gap: 8px; margin: 8px 0; color: var(--muted); }
+    .check input { accent-color: var(--accent); }
+    .hint { color: var(--muted); font-size: 11px; margin-top: 8px; }
+    #stats {
+      position: fixed; left: 12px; bottom: 12px; padding: 10px 12px; background: var(--panel);
+      border: 1px solid #262b36; border-radius: 10px; color: var(--muted); min-width: 280px;
+    }
+    #stats b { color: var(--ink); font-weight: normal; }
+    #stats .line { display: flex; justify-content: space-between; gap: 12px; }
+    #error {
+      position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      max-width: 560px; padding: 16px; background: #2a1114; border: 1px solid #7a2b33;
+      border-radius: 10px; color: #ffd7db; white-space: pre-wrap;
+    }
+    .divider { height: 1px; background: #262b36; margin: 10px 0; }
+  </style>
+</head>
+<body>
+  <canvas id="gpu"></canvas>
+
+  <div class="panel">
+    <h1>GI controls</h1>
+
+    <div class="row">
+      <label for="gi-mode">GI view</label>
+      <select id="gi-mode">
+        <option value="1" selected>GI on</option>
+        <option value="0">GI off (direct)</option>
+        <option value="2">Split</option>
+      </select>
+      <span></span>
+    </div>
+    <div class="row">
+      <label for="split">Split at</label>
+      <input id="split" type="range" min="0.1" max="0.9" step="0.01" value="0.5" />
+      <output id="split-value">0.5</output>
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="row">
+      <label for="exposure">Exposure</label>
+      <input id="exposure" type="range" min="0.1" max="4" step="0.05" value="1" />
+      <output id="exposure-value">1</output>
+    </div>
+    <div class="row">
+      <label for="light">Light</label>
+      <input id="light" type="range" min="0" max="3" step="0.05" value="1" />
+      <output id="light-value">1</output>
+    </div>
+    <div class="row">
+      <label for="bounces">Bounces</label>
+      <input id="bounces" type="range" min="0" max="4" step="1" value="2" />
+      <output id="bounces-value">2</output>
+    </div>
+    <div class="row">
+      <label for="spp">Samples/frame</label>
+      <input id="spp" type="range" min="1" max="4" step="1" value="1" />
+      <output id="spp-value">1</output>
+    </div>
+    <div class="row">
+      <label for="scale">Render scale</label>
+      <input id="scale" type="range" min="0.5" max="1" step="0.05" value="1" />
+      <output id="scale-value">1</output>
+    </div>
+
+    <div class="check">
+      <input id="denoise" type="checkbox" checked />
+      <label for="denoise">Bilateral denoise</label>
+    </div>
+
+    <button id="reset-camera" type="button">Reset camera</button>
+
+    <p class="hint">
+      Drag to orbit, right-drag (or shift-drag) to pan, wheel to zoom.
+      The image accumulates while nothing moves; any camera or lighting
+      change restarts accumulation.
+    </p>
+  </div>
+
+  <div id="stats">
+    <div class="line"><span>frame</span><b><span id="stat-ms">-</span> ms (<span id="stat-fps">-</span> fps)</b></div>
+    <div class="line"><span>accumulated spp</span><b id="stat-spp">0</b></div>
+    <div class="line"><span>rays / pixel / frame</span><b id="stat-rays">-</b></div>
+    <div class="line"><span>resolution</span><b id="stat-res">-</b></div>
+    <div class="line"><span>adapter</span><b id="stat-adapter">-</b></div>
+    <div class="line"><span>limits</span><b id="stat-limits">-</b></div>
+  </div>
+
+  <pre id="error" hidden></pre>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

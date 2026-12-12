@@ -1,0 +1,9 @@
+{
+  "name": "webgpu-gi-demo",
+  "private": true,
+  "type": "module",
+  "description": "Self-contained WebGPU global illumination demo. No dependencies; this file only marks the JS files as ES modules for node-based checks.",
+  "scripts": {
+    "check": "node check.mjs"
+  }
+}
