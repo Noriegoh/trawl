@@ -52,5 +52,3 @@ func StringValue(value any) string {
 	}
 	return ""
 }
-
-func intPtr(value int) *int { return &value }

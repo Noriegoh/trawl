@@ -189,6 +189,22 @@ func TestResponseTextReportsIncompleteReason(t *testing.T) {
 	}
 }
 
+func TestResponseTextReportsTokenUsage(t *testing.T) {
+	_, err := ResponseText(map[string]any{
+		"status":             "incomplete",
+		"incomplete_details": map[string]any{"reason": "max_output_tokens"},
+		"usage": map[string]any{
+			"output_tokens":         float64(1200),
+			"output_tokens_details": map[string]any{"reasoning_tokens": float64(1200)},
+		},
+		"output": []any{},
+	})
+	if err == nil || !strings.Contains(err.Error(), "output tokens: 1200") ||
+		!strings.Contains(err.Error(), "reasoning tokens: 1200") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
 func TestGetClientRequiresCredentials(t *testing.T) {
 	t.Setenv("TRAWL_LLM_BASE_URL", "")
 	t.Setenv("TRAWL_LLM_API_KEY", "")

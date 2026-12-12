@@ -21,9 +21,9 @@ Return ONLY JSON:
 // MakePlan asks the model for scoped questions, falling back to a
 // deterministic plan when the output is unavailable or malformed.
 func MakePlan(ctx context.Context, instruction string, client llm.Client) (records.ResearchPlan, error) {
-	raw, err := client.Complete(ctx, PlannerSystem, instruction, llm.CompletionOptions{
-		MaxOutputTokens: intPtr(1200),
-	})
+	// No fixed output cap: reasoning models can spend the entire budget on
+	// hidden reasoning tokens before emitting any visible text.
+	raw, err := client.Complete(ctx, PlannerSystem, instruction, llm.CompletionOptions{})
 	if err != nil {
 		return records.ResearchPlan{}, err
 	}

@@ -249,9 +249,10 @@ func FollowUpQuestions(
 		plan.Instruction, strings.Join(asked, "\n"), bullets(analysis["gaps"]),
 		bullets(analysis["contradictions"]), strings.Join(topicLines, "\n"),
 	)
+	// No fixed output cap: reasoning models can spend the entire budget on
+	// hidden reasoning tokens before emitting any visible text.
 	raw, err := client.Complete(
-		ctx, fmt.Sprintf(FollowUpSystem, limit), user,
-		llm.CompletionOptions{MaxOutputTokens: intPtr(800)},
+		ctx, fmt.Sprintf(FollowUpSystem, limit), user, llm.CompletionOptions{},
 	)
 	if err != nil {
 		return nil, err

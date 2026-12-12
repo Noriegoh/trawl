@@ -127,9 +127,9 @@ limitations, cross-paper comparisons, agreements, disagreements, and
 non-comparable results, then a source-grounded proposed system/algorithm and
 validation plan. Responses use JSON mode and are schema-checked; trawl retries
 one malformed analysis and stops rather than writing an empty analysis. The
-analyst request leaves the output-token limit to the configured endpoint;
-planner, follow-up, and writing stages retain their own bounded budgets. The
-writer uses that analysis for the final report.
+every stage leaves the output-token limit to the configured endpoint, because
+reasoning models can spend a fixed budget entirely on hidden reasoning tokens
+and return no visible text. The writer uses that analysis for the final report.
 Page-grounded evidence passages are added to the evidence store so claims can
 cite the source and page. The lexical citation check is a warning heuristic,
 not proof that a citation semantically entails a claim.

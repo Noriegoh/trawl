@@ -63,7 +63,7 @@ func WritePaper(
 			"Analysis:\n%s\n\nEvidence:\n%s",
 		plan.Instruction, audience, maxPages, analysisMD(analysis), store.ToMarkdown(),
 	)
-	return completeNonEmpty(ctx, client, PaperSystem, user, 8000, "research report")
+	return completeNonEmpty(ctx, client, PaperSystem, user, "research report")
 }
 
 // WriteBrief produces the implementation brief.
@@ -79,7 +79,7 @@ func WriteBrief(
 		"Instruction:\n%s\n\nAnalysis:\n%s\n\nProposed decisions:\n%s\n\nEvidence:\n%s",
 		plan.Instruction, analysisMD(analysis), decisionsMD(decisions), store.ToMarkdown(),
 	)
-	return completeNonEmpty(ctx, client, BriefSystem, user, 5000, "implementation brief")
+	return completeNonEmpty(ctx, client, BriefSystem, user, "implementation brief")
 }
 
 // completeNonEmpty retries an empty completion once, then fails instead of
@@ -88,12 +88,11 @@ func completeNonEmpty(
 	ctx context.Context,
 	client llm.Client,
 	system, user string,
-	maxOutputTokens int,
 	deliverable string,
 ) (string, error) {
-	text, err := client.Complete(ctx, system, user, llm.CompletionOptions{
-		MaxOutputTokens: intPtr(maxOutputTokens),
-	})
+	// No fixed output cap: reasoning models can spend the entire budget on
+	// hidden reasoning tokens before emitting any visible text.
+	text, err := client.Complete(ctx, system, user, llm.CompletionOptions{})
 	if err != nil {
 		return "", err
 	}
@@ -104,9 +103,7 @@ func completeNonEmpty(
 		"%s\n\nYour previous response was empty. Return the complete Markdown "+
 			"%s now, following every rule above.", user, deliverable,
 	)
-	text, err = client.Complete(ctx, system, retryUser, llm.CompletionOptions{
-		MaxOutputTokens: intPtr(maxOutputTokens),
-	})
+	text, err = client.Complete(ctx, system, retryUser, llm.CompletionOptions{})
 	if err != nil {
 		return "", err
 	}

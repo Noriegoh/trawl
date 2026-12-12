@@ -231,6 +231,17 @@ func describeResponse(data map[string]any) string {
 			details = append(details, "incomplete reason: "+reason)
 		}
 	}
+	// Token usage explains cap exhaustion without echoing any content.
+	if usage, ok := data["usage"].(map[string]any); ok {
+		if output, ok := usage["output_tokens"].(float64); ok {
+			details = append(details, fmt.Sprintf("output tokens: %d", int(output)))
+		}
+		if breakdown, ok := usage["output_tokens_details"].(map[string]any); ok {
+			if reasoning, ok := breakdown["reasoning_tokens"].(float64); ok {
+				details = append(details, fmt.Sprintf("reasoning tokens: %d", int(reasoning)))
+			}
+		}
+	}
 	keys := make([]string, 0, len(data))
 	for key := range data {
 		keys = append(keys, key)
