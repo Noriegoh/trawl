@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"sort"
 	"strings"
 	"time"
 )
@@ -143,35 +144,100 @@ func (c *ResponsesClient) Complete(
 }
 
 // ResponseText extracts text from Responses API output, including endpoints
-// that omit the output_text convenience field.
+// that omit the output_text convenience field. It also tolerates
+// Chat Completions-shaped responses and reports refusals or incomplete output
+// instead of returning a bare empty string.
 func ResponseText(data map[string]any) (string, error) {
 	if text, ok := data["output_text"].(string); ok && text != "" {
 		return text, nil
 	}
 	var chunks []string
+	var refusals []string
 	output, _ := data["output"].([]any)
 	for _, rawItem := range output {
 		item, ok := rawItem.(map[string]any)
 		if !ok {
 			continue
 		}
-		content, _ := item["content"].([]any)
-		for _, rawContent := range content {
-			part, ok := rawContent.(map[string]any)
-			if !ok {
-				continue
+		switch content := item["content"].(type) {
+		case string:
+			if content != "" {
+				chunks = append(chunks, content)
 			}
-			kind, _ := part["type"].(string)
-			text, _ := part["text"].(string)
-			if (kind == "output_text" || kind == "text") && text != "" {
-				chunks = append(chunks, text)
+		case []any:
+			for _, rawContent := range content {
+				part, ok := rawContent.(map[string]any)
+				if !ok {
+					continue
+				}
+				kind, _ := part["type"].(string)
+				text, _ := part["text"].(string)
+				switch kind {
+				case "output_text", "text":
+					if text != "" {
+						chunks = append(chunks, text)
+					}
+				case "refusal":
+					refusal, _ := part["refusal"].(string)
+					if refusal == "" {
+						refusal = text
+					}
+					if refusal != "" {
+						refusals = append(refusals, refusal)
+					}
+				}
 			}
 		}
 	}
 	if len(chunks) > 0 {
 		return strings.Join(chunks, ""), nil
 	}
-	return "", fmt.Errorf("Responses API response contained no output text")
+	if len(refusals) > 0 {
+		return "", fmt.Errorf("model refused the request: %s", strings.Join(refusals, " "))
+	}
+	// Some OpenAI-compatible endpoints answer with the Chat Completions shape.
+	if choices, ok := data["choices"].([]any); ok && len(choices) > 0 {
+		if choice, ok := choices[0].(map[string]any); ok {
+			if message, ok := choice["message"].(map[string]any); ok {
+				if content, ok := message["content"].(string); ok && content != "" {
+					return content, nil
+				}
+				if refusal, ok := message["refusal"].(string); ok && refusal != "" {
+					return "", fmt.Errorf("model refused the request: %s", refusal)
+				}
+			}
+			if text, ok := choice["text"].(string); ok && text != "" {
+				return text, nil
+			}
+		}
+	}
+	return "", fmt.Errorf("Responses API response contained no output text%s", describeResponse(data))
+}
+
+// describeResponse summarizes a response without echoing its content, so a
+// shape mismatch can be diagnosed without leaking prompts or model output.
+func describeResponse(data map[string]any) string {
+	var details []string
+	if errObject, ok := data["error"].(map[string]any); ok {
+		if message, ok := errObject["message"].(string); ok && message != "" {
+			details = append(details, "error: "+message)
+		}
+	}
+	if status, ok := data["status"].(string); ok && status != "" {
+		details = append(details, "status: "+status)
+	}
+	if incomplete, ok := data["incomplete_details"].(map[string]any); ok {
+		if reason, ok := incomplete["reason"].(string); ok && reason != "" {
+			details = append(details, "incomplete reason: "+reason)
+		}
+	}
+	keys := make([]string, 0, len(data))
+	for key := range data {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	details = append(details, "top-level keys: ["+strings.Join(keys, ", ")+"]")
+	return " (" + strings.Join(details, "; ") + ")"
 }
 
 // GetClient resolves a Responses API endpoint; it never downgrades to a local

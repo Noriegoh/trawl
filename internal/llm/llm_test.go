@@ -141,8 +141,50 @@ func TestResponseTextExtractsOutputItems(t *testing.T) {
 }
 
 func TestResponseTextMissingIsExplicitError(t *testing.T) {
-	if _, err := ResponseText(map[string]any{"output": []any{}}); err == nil ||
-		!strings.Contains(err.Error(), "no output text") {
+	_, err := ResponseText(map[string]any{"output": []any{}})
+	if err == nil || !strings.Contains(err.Error(), "no output text") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !strings.Contains(err.Error(), "top-level keys: [output]") {
+		t.Fatalf("error should describe the response shape: %v", err)
+	}
+}
+
+func TestResponseTextSupportsChatCompletionsShape(t *testing.T) {
+	text, err := ResponseText(map[string]any{
+		"choices": []any{
+			map[string]any{"message": map[string]any{"content": "chat output"}},
+		},
+	})
+	if err != nil || text != "chat output" {
+		t.Fatalf("unexpected result: %q, %v", text, err)
+	}
+}
+
+func TestResponseTextReportsRefusal(t *testing.T) {
+	_, err := ResponseText(map[string]any{
+		"output": []any{
+			map[string]any{
+				"type": "message",
+				"content": []any{
+					map[string]any{"type": "refusal", "refusal": "I cannot help with that."},
+				},
+			},
+		},
+	})
+	if err == nil || !strings.Contains(err.Error(), "refused") ||
+		!strings.Contains(err.Error(), "cannot help") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestResponseTextReportsIncompleteReason(t *testing.T) {
+	_, err := ResponseText(map[string]any{
+		"status":             "incomplete",
+		"incomplete_details": map[string]any{"reason": "max_output_tokens"},
+		"output":             []any{},
+	})
+	if err == nil || !strings.Contains(err.Error(), "max_output_tokens") {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }

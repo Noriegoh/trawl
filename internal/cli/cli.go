@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 
 	"github.com/spf13/cobra"
 
@@ -28,7 +29,7 @@ func New() *cobra.Command {
 		Short:         "grounded AI research: scout, analyze, and write without slop",
 		Version:       Version,
 		SilenceUsage:  true,
-		SilenceErrors: false,
+		SilenceErrors: true, // main prints the error once
 	}
 	root.AddCommand(newResearchCommand(), newDoctorCommand(), newInitCommand(),
 		newScoutsCommand(), newHandoffCommand())
@@ -56,6 +57,7 @@ type researchFlags struct {
 	maxPages     int
 	maxPapers    int
 	backend      string
+	quiet        bool
 }
 
 func newResearchCommand() *cobra.Command {
@@ -102,6 +104,8 @@ func newResearchCommand() *cobra.Command {
 		"Max full-text papers to include in the analysis context.")
 	cmd.Flags().StringVar(&flags.backend, "backend", "",
 		"LLM backend: auto, subq, openai (secrets come from env vars only).")
+	cmd.Flags().BoolVarP(&flags.quiet, "quiet", "q", false,
+		"Suppress live progress output.")
 	return cmd
 }
 
@@ -226,6 +230,19 @@ func runResearch(cmd *cobra.Command, args []string, flags *researchFlags) error 
 		MaxPapers:      settings.MaxPapers,
 		PresetPlan:     presetPlan,
 		Backend:        settings.Backend,
+	}
+	if !flags.quiet {
+		var progressMu sync.Mutex
+		runConfig.Progress = func(event trawl.ProgressEvent) {
+			progressMu.Lock()
+			defer progressMu.Unlock()
+			if event.Total > 0 {
+				fmt.Fprintf(os.Stderr, "[%-8s %d/%d] %s\n",
+					event.Stage, event.Current, event.Total, event.Message)
+			} else {
+				fmt.Fprintf(os.Stderr, "[%-8s] %s\n", event.Stage, event.Message)
+			}
+		}
 	}
 	client, err := llm.GetClient(settings.Model, settings.Backend)
 	if err != nil {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/Noriegoh/trawl/internal/llm"
 	"github.com/Noriegoh/trawl/internal/records"
+	"github.com/Noriegoh/trawl/internal/scouts"
 )
 
 func exists(dir, name string) bool {
@@ -300,6 +301,74 @@ func TestEmptyWriterOutputFailsWithoutSaving(t *testing.T) {
 	}
 	if exists(dir, "paper.md") || exists(dir, "brief.md") {
 		t.Fatal("empty deliverables must not be saved")
+	}
+}
+
+func TestRunReportsEveryStage(t *testing.T) {
+	dir := t.TempDir()
+	var events []ProgressEvent
+	_, err := Run(
+		context.Background(),
+		"what is rope",
+		RunConfig{
+			OutputDir: dir, Sources: []string{}, MaxPerSource: 1, Handoff: false,
+			Progress: func(event ProgressEvent) { events = append(events, event) },
+		},
+		&fakeLLM{model: "fake"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, event := range events {
+		seen[event.Stage] = true
+	}
+	for _, stage := range []string{"plan", "scout", "papers", "analyze", "write", "verify", "done"} {
+		if !seen[stage] {
+			t.Fatalf("missing %q progress stage; got %#v", stage, events)
+		}
+	}
+}
+
+func TestScoutProgressCountsJobs(t *testing.T) {
+	const name = "test-progress-scout"
+	previous, existed := ScoutRegistry[name]
+	ScoutRegistry[name] = func(_ string, _ *scouts.Context) ([]*records.Evidence, error) {
+		return []*records.Evidence{
+			scouts.MakeEvidence(
+				records.NewSource("https://example.test/paper", "paper", "web"),
+				"a claim", "a sufficiently long quoted sentence", "topic",
+			),
+		}, nil
+	}
+	t.Cleanup(func() {
+		if existed {
+			ScoutRegistry[name] = previous
+		} else {
+			delete(ScoutRegistry, name)
+		}
+	})
+
+	var events []ProgressEvent
+	RunScouts(
+		records.ResearchPlan{
+			Instruction:  "rope",
+			SubQuestions: []records.SubQuestion{{ID: "Q1", Question: "rope"}},
+		},
+		ScoutingOptions{
+			Enabled: []string{name}, MaxPerSource: 3,
+			Progress: func(event ProgressEvent) { events = append(events, event) },
+		},
+	)
+
+	var finished *ProgressEvent
+	for index := range events {
+		if events[index].Total == 1 {
+			finished = &events[index]
+		}
+	}
+	if finished == nil || finished.Current != 1 || !strings.Contains(finished.Message, "1 evidence") {
+		t.Fatalf("unexpected progress events: %#v", events)
 	}
 }
 

@@ -67,6 +67,7 @@ result, err := trawl.Run(
 trawl research "how do state-space models compare to transformers for long-context reasoning"
 trawl research "rope scaling in long-context attention" --pdf .\papers\rope.pdf -s arxiv -s semantic_scholar --max-papers 8
 trawl research "mixture of experts routing" -d 3      # dig deeper: up to 3 rounds
+trawl research "topic" --quiet                       # suppress live progress (stderr)
 trawl handoff list .\runs\<run>\handoff.json          # review proposed decisions
 trawl handoff approve D2 --note "matches our constraints" --path .\runs\<run>\handoff.json
 trawl handoff done D2 --note "implemented in PR #12"
@@ -154,6 +155,13 @@ trawl research "topic" --review               # edit the generated plan before r
 trawl research "topic" --preset deep          # quick | survey | deep
 trawl research "topic" --recency-years 3 --max-sources 50 --audience executive
 ```
+
+While a run is in progress, trawl streams stage events to stderr: planning,
+each scout job as it starts and finishes (`[scout 3/15] arxiv [Q2]: 2 evidence`),
+paper full-text acquisition, analysis rounds, writing, and verification. The
+final file summary still goes to stdout, so progress can be suppressed with
+`--quiet` without affecting the result output. SDK users receive the same
+events through `RunConfig.Progress` (safe for concurrent use).
 
 ### For AI agents
 

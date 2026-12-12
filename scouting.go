@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Noriegoh/trawl/internal/evidence"
@@ -42,6 +43,7 @@ type ScoutingOptions struct {
 	AllowedDomains []string
 	ExcludeDomains []string
 	MustInclude    []string
+	Progress       ProgressFunc // optional; called from worker goroutines
 }
 
 // RunScouts runs every enabled scout for every sub-question and commits the
@@ -116,19 +118,44 @@ func RunScouts(plan records.ResearchPlan, options ScoutingOptions) *ScoutReport 
 	outcomes := make([]outcome, len(jobs))
 	semaphore := make(chan struct{}, workers)
 	var wait sync.WaitGroup
+	var progressMu sync.Mutex
+	var completed int64
+	emit := func(event ProgressEvent) {
+		if options.Progress == nil {
+			return
+		}
+		progressMu.Lock()
+		defer progressMu.Unlock()
+		options.Progress(event)
+	}
 	for index := range jobs {
 		wait.Add(1)
 		go func(index int) {
 			defer wait.Done()
 			semaphore <- struct{}{}
 			defer func() { <-semaphore }()
+			current := jobs[index]
+			emit(ProgressEvent{
+				Stage: "scout", Message: fmt.Sprintf("start %s [%s]", current.name, current.subQuestionID),
+			})
 			jobCtx := *ctx // each scout gets its own error list (no data race)
 			jobCtx.Errors = nil
-			items, err := jobs[index].fn(jobs[index].question, &jobCtx)
+			items, err := current.fn(current.question, &jobCtx)
 			if err == nil && len(items) > maxPerSource {
 				items = items[:maxPerSource]
 			}
 			outcomes[index] = outcome{items: items, err: err, errors: jobCtx.Errors}
+			finished := atomic.AddInt64(&completed, 1)
+			detail := fmt.Sprintf("%d evidence", len(items))
+			if err != nil {
+				detail = "error"
+			}
+			emit(ProgressEvent{
+				Stage:   "scout",
+				Current: int(finished),
+				Total:   len(jobs),
+				Message: fmt.Sprintf("%s [%s]: %s", current.name, current.subQuestionID, detail),
+			})
 		}(index)
 	}
 	wait.Wait()

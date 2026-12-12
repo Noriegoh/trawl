@@ -20,6 +20,18 @@ import (
 	"github.com/Noriegoh/trawl/internal/records"
 )
 
+// ProgressEvent reports what the pipeline is currently doing.
+type ProgressEvent struct {
+	Stage   string // plan | scout | papers | analyze | follow-up | write | verify | done
+	Message string
+	Current int // 0 when the event is not part of a counted sequence
+	Total   int
+}
+
+// ProgressFunc receives pipeline progress. It may be called from scout worker
+// goroutines, so implementations must be safe for concurrent use.
+type ProgressFunc func(ProgressEvent)
+
 // RunConfig configures one research run.
 type RunConfig struct {
 	OutputDir      string
@@ -39,6 +51,13 @@ type RunConfig struct {
 	MaxPapers      int
 	PresetPlan     []records.SubQuestion // skip the planner
 	Backend        string
+	Progress       ProgressFunc // optional live progress callback
+}
+
+func (c RunConfig) report(event ProgressEvent) {
+	if c.Progress != nil {
+		c.Progress(event)
+	}
 }
 
 // DefaultRunConfig returns the same defaults as the CLI for one output dir.
@@ -87,6 +106,7 @@ func Run(
 		client = resolved
 	}
 
+	config.report(ProgressEvent{Stage: "plan", Message: "Planning research questions"})
 	var plan records.ResearchPlan
 	if len(config.PresetPlan) > 0 {
 		plan = records.ResearchPlan{
@@ -101,6 +121,9 @@ func Run(
 		}
 		plan = created
 	}
+	config.report(ProgressEvent{
+		Stage: "plan", Message: fmt.Sprintf("%d sub-questions", len(plan.SubQuestions)),
+	})
 
 	scouting := ScoutingOptions{
 		Enabled:        config.Sources,
@@ -110,19 +133,43 @@ func Run(
 		AllowedDomains: config.AllowedDomains,
 		ExcludeDomains: config.ExcludeDomains,
 		MustInclude:    config.MustInclude,
+		Progress:       config.Progress,
 	}
 	scout := RunScouts(plan, scouting)
+	config.report(ProgressEvent{
+		Stage: "scout",
+		Message: fmt.Sprintf(
+			"%d evidence items from %d sources", scout.Store.Len(), scout.Store.SourceCount(),
+		),
+	})
+	config.report(ProgressEvent{
+		Stage: "papers", Message: fmt.Sprintf("Collecting full text (up to %d papers)", config.MaxPapers),
+	})
 	papers, paperErrors := CollectPapers(
 		scout.Store, config.PDFPaths, PaperQuery(instruction, plan), config.MaxPapers, nil,
 	)
 	scout.Papers = papers
 	scout.Errors = append(scout.Errors, paperErrors...)
+	reportPapers(config, papers, paperErrors)
 	countPaperEvidence(scout)
 
+	config.report(ProgressEvent{
+		Stage: "analyze",
+		Message: fmt.Sprintf(
+			"Round 1: analyzing %d papers with %d evidence items",
+			len(papers), scout.Store.Len(),
+		),
+	})
 	analysis, analysisProblems, err := analyzeGrounded(ctx, plan, scout, client, papers)
 	if err != nil {
 		return RunResult{}, err
 	}
+	config.report(ProgressEvent{
+		Stage: "analyze",
+		Message: fmt.Sprintf(
+			"Round 1 complete: %d paper analyses", len(analysisList(analysis, "paper_analyses")),
+		),
+	})
 
 	followUps := []string{}
 	rounds := 1
@@ -136,6 +183,12 @@ func Run(
 		if len(newQuestions) == 0 {
 			break
 		}
+		config.report(ProgressEvent{
+			Stage: "follow-up",
+			Message: fmt.Sprintf(
+				"Round %d/%d: %d follow-up questions", rounds+1, config.Depth, len(newQuestions),
+			),
+		})
 		plan.SubQuestions = append(plan.SubQuestions, newQuestions...)
 		for _, question := range newQuestions {
 			followUps = append(followUps, question.Question)
@@ -157,14 +210,29 @@ func Run(
 		)
 		scout.Papers = papers
 		scout.Errors = append(scout.Errors, paperErrors...)
+		reportPapers(config, papers, paperErrors)
 		countPaperEvidence(scout)
 		rounds++
+		config.report(ProgressEvent{
+			Stage: "analyze",
+			Message: fmt.Sprintf(
+				"Round %d: analyzing %d papers with %d evidence items",
+				rounds, len(papers), scout.Store.Len(),
+			),
+		})
 		var roundProblems []string
 		analysis, roundProblems, err = analyzeGrounded(ctx, plan, scout, client, papers)
 		if err != nil {
 			return RunResult{}, err
 		}
 		analysisProblems = append(analysisProblems, roundProblems...)
+		config.report(ProgressEvent{
+			Stage: "analyze",
+			Message: fmt.Sprintf(
+				"Round %d complete: %d paper analyses",
+				rounds, len(analysisList(analysis, "paper_analyses")),
+			),
+		})
 	}
 
 	if err := os.MkdirAll(config.OutputDir, 0o755); err != nil {
@@ -186,6 +254,7 @@ func Run(
 
 	decisions := DecisionsFrom(analysis)
 
+	config.report(ProgressEvent{Stage: "write", Message: "Writing research report"})
 	rawPaper, err := WritePaper(
 		ctx, plan, analysis, scout.Store, client, config.Audience, config.MaxPages,
 	)
@@ -193,6 +262,7 @@ func Run(
 		return RunResult{}, err
 	}
 	paper, paperProblems := VerifyText(rawPaper, scout.Store)
+	config.report(ProgressEvent{Stage: "write", Message: "Writing implementation brief"})
 	rawBrief, err := WriteBrief(ctx, plan, analysis, decisions, scout.Store, client)
 	if err != nil {
 		return RunResult{}, err
@@ -233,6 +303,9 @@ func Run(
 	if uncited := UncitedClaims(paper) + UncitedClaims(brief); uncited > 0 {
 		problems = append(problems, fmt.Sprintf("%d uncited claim sentence(s) flagged", uncited))
 	}
+	config.report(ProgressEvent{
+		Stage: "verify", Message: fmt.Sprintf("%d problem(s) flagged", len(problems)),
+	})
 
 	if err := os.WriteFile(
 		filepath.Join(config.OutputDir, "report.md"),
@@ -241,6 +314,7 @@ func Run(
 	); err != nil {
 		return RunResult{}, err
 	}
+	config.report(ProgressEvent{Stage: "done", Message: "Saved outputs to " + config.OutputDir})
 
 	return RunResult{
 		Plan:        plan,
@@ -277,6 +351,24 @@ func withRunDefaults(config RunConfig) RunConfig {
 		config.Backend = "auto"
 	}
 	return config
+}
+
+func reportPapers(config RunConfig, papers []records.PaperDocument, errors []string) {
+	for _, paper := range papers {
+		config.report(ProgressEvent{Stage: "papers", Message: fmt.Sprintf(
+			"%s: %s (%d pages)", paper.ID, paper.TextStatus, paper.PageCount,
+		)})
+	}
+	if len(errors) > 0 {
+		config.report(ProgressEvent{Stage: "papers", Message: fmt.Sprintf(
+			"%d acquisition issue(s); see report.md", len(errors),
+		)})
+	}
+}
+
+func analysisList(analysis map[string]any, key string) []any {
+	list, _ := analysis[key].([]any)
+	return list
 }
 
 func countPaperEvidence(scout *ScoutReport) {
