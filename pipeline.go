@@ -159,6 +159,9 @@ func Run(
 	scout.Errors = append(scout.Errors, paperErrors...)
 	reportPapers(config, papers, paperErrors)
 	countPaperEvidence(scout)
+	if err := saveProgress(config, scout, papers, plan, nil); err != nil {
+		return RunResult{}, err
+	}
 
 	config.report(ProgressEvent{
 		Stage: "analyze",
@@ -169,6 +172,9 @@ func Run(
 	})
 	analysis, analysisProblems, err := analyzeGrounded(ctx, plan, scout, client, papers)
 	if err != nil {
+		return RunResult{}, err
+	}
+	if err := saveProgress(config, scout, papers, plan, analysis); err != nil {
 		return RunResult{}, err
 	}
 	config.report(ProgressEvent{
@@ -233,6 +239,9 @@ func Run(
 			return RunResult{}, err
 		}
 		analysisProblems = append(analysisProblems, roundProblems...)
+		if err := saveProgress(config, scout, papers, plan, analysis); err != nil {
+			return RunResult{}, err
+		}
 		config.report(ProgressEvent{
 			Stage: "analyze",
 			Message: fmt.Sprintf(
@@ -363,6 +372,56 @@ func withRunDefaults(config RunConfig) RunConfig {
 		config.Backend = "auto"
 	}
 	return config
+}
+
+// saveProgress checkpoints artifacts after each expensive stage. A later
+// failure (for example a dropped model connection) then leaves a usable
+// partial run instead of discarding all scouting and analysis work.
+func saveProgress(
+	config RunConfig,
+	scout *ScoutReport,
+	papers []records.PaperDocument,
+	plan records.ResearchPlan,
+	analysis map[string]any,
+) error {
+	if err := os.MkdirAll(config.OutputDir, 0o755); err != nil {
+		return err
+	}
+	if err := scout.Store.Save(config.OutputDir); err != nil {
+		return err
+	}
+	if err := SaveCorpus(config.OutputDir, papers); err != nil {
+		return err
+	}
+	planJSON, err := PlanJSON(plan)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(config.OutputDir, "plan.json"), []byte(planJSON), 0o644); err != nil {
+		return err
+	}
+	if analysis == nil {
+		return nil
+	}
+	analysisJSON, err := json.MarshalIndent(analysis, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(config.OutputDir, "analysis.json"), analysisJSON, 0o644); err != nil {
+		return err
+	}
+	if err := os.WriteFile(
+		filepath.Join(config.OutputDir, "analysis.md"),
+		[]byte(AnalysisToMarkdown(analysis)),
+		0o644,
+	); err != nil {
+		return err
+	}
+	return os.WriteFile(
+		filepath.Join(config.OutputDir, "design_brief.md"),
+		[]byte(DesignBrief(analysis)),
+		0o644,
+	)
 }
 
 func reportPapers(config RunConfig, papers []records.PaperDocument, errors []string) {

@@ -3,12 +3,14 @@ package trawl
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 
+	"github.com/Noriegoh/trawl/internal/evidence"
 	"github.com/Noriegoh/trawl/internal/llm"
 	"github.com/Noriegoh/trawl/internal/records"
 	"github.com/Noriegoh/trawl/internal/scouts"
@@ -30,13 +32,14 @@ func readFile(t *testing.T, dir, name string) string {
 
 // fakeLLM is a deterministic scripted model for pipeline tests.
 type fakeLLM struct {
-	model       string
-	gaps        bool
-	analyses    int
-	users       []string
-	systems     []string
-	emptyWrites int
-	alwaysEmpty bool
+	model          string
+	gaps           bool
+	analyses       int
+	users          []string
+	systems        []string
+	emptyWrites    int
+	alwaysEmpty    bool
+	failAnalysisAt int
 }
 
 func (f *fakeLLM) Model() string { return f.model }
@@ -53,6 +56,9 @@ func (f *fakeLLM) Complete(
 		return `{"sub_questions":[{"question":"rope extrapolation limits","rationale":"gap"}]}`, nil
 	case strings.Contains(system, "analysis stage"):
 		f.analyses++
+		if f.failAnalysisAt > 0 && f.analyses == f.failAnalysisAt {
+			return "", errors.New("connection dropped")
+		}
 		var gaps []any
 		if f.gaps && f.analyses == 1 {
 			gaps = []any{"extrapolation beyond training length"}
@@ -372,6 +378,49 @@ func TestScoutProgressCountsJobs(t *testing.T) {
 	}
 	if finished == nil || finished.Current != 1 || !strings.Contains(finished.Message, "1 evidence") {
 		t.Fatalf("unexpected progress events: %#v", events)
+	}
+}
+
+func TestFailedLaterRoundKeepsCheckpointedAnalysis(t *testing.T) {
+	dir := t.TempDir()
+	model := &fakeLLM{model: "fake", gaps: true, failAnalysisAt: 2}
+
+	if _, err := Run(
+		context.Background(),
+		"what is rope",
+		RunConfig{OutputDir: dir, Sources: []string{}, MaxPerSource: 1, Depth: 2, Handoff: false},
+		model,
+	); err == nil {
+		t.Fatal("expected the second analysis round to fail")
+	}
+
+	for _, name := range []string{"analysis.json", "analysis.md", "design_brief.md", "evidence.json", "plan.json"} {
+		if !exists(dir, name) {
+			t.Fatalf("round 1 checkpoint missing %s after a later failure", name)
+		}
+	}
+	if !strings.Contains(readFile(t, dir, "design_brief.md"), "Scale positions") {
+		t.Fatal("checkpoint should contain the round 1 proposal")
+	}
+}
+
+func TestSaveProgressWithoutAnalysisWritesCorpusAndPlan(t *testing.T) {
+	dir := t.TempDir()
+	report := &ScoutReport{Store: evidence.New(nil), PerSource: map[string]int{}}
+	plan := records.ResearchPlan{
+		Instruction:  "rope",
+		SubQuestions: []records.SubQuestion{{ID: "Q1", Question: "what is rope"}},
+	}
+	if err := saveProgress(RunConfig{OutputDir: dir}, report, nil, plan, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"evidence.json", "papers.json", "plan.json"} {
+		if !exists(dir, name) {
+			t.Fatalf("missing checkpoint artifact %s", name)
+		}
+	}
+	if exists(dir, "analysis.json") {
+		t.Fatal("no analysis should be written before one exists")
 	}
 }
 

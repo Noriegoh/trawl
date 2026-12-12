@@ -10,6 +10,12 @@ import (
 	"testing"
 )
 
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(request *http.Request) (*http.Response, error) {
+	return f(request)
+}
+
 func captureServer(t *testing.T, status int, response string) (*httptest.Server, *map[string]any, *string, *string) {
 	t.Helper()
 	payload := map[string]any{}
@@ -61,6 +67,56 @@ func TestResponsesClientRequestShape(t *testing.T) {
 	}
 	if _, present := (*payload)["text"]; present {
 		t.Fatal("text.format must be omitted unless JSON mode is requested")
+	}
+}
+
+func TestResponsesClientRetriesTransientTransportError(t *testing.T) {
+	attempts := 0
+	client := NewResponsesClient("https://subq.example/v1", "secret", "model")
+	client.Backoff = 0
+	client.HTTPClient = &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		attempts++
+		if attempts == 1 {
+			return nil, io.ErrUnexpectedEOF
+		}
+		return &http.Response{
+			StatusCode: 200,
+			Status:     "200 OK",
+			Header:     http.Header{},
+			Body:       io.NopCloser(strings.NewReader(`{"output_text":"recovered"}`)),
+			Request:    request,
+		}, nil
+	})}
+
+	text, err := client.Complete(context.Background(), "sys", "input", CompletionOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text != "recovered" || attempts != 2 {
+		t.Fatalf("unexpected result: %q after %d attempts", text, attempts)
+	}
+}
+
+func TestResponsesClientDoesNotRetryClientErrors(t *testing.T) {
+	attempts := 0
+	client := NewResponsesClient("https://subq.example/v1", "secret", "model")
+	client.Backoff = 0
+	client.HTTPClient = &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		attempts++
+		return &http.Response{
+			StatusCode: 404,
+			Status:     "404 Not Found",
+			Header:     http.Header{},
+			Body:       io.NopCloser(strings.NewReader(`{}`)),
+			Request:    request,
+		}, nil
+	})}
+
+	if _, err := client.Complete(context.Background(), "sys", "input", CompletionOptions{}); err == nil {
+		t.Fatal("expected an error")
+	}
+	if attempts != 1 {
+		t.Fatalf("client errors must not be retried, got %d attempts", attempts)
 	}
 }
 

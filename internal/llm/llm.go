@@ -48,7 +48,12 @@ type ResponsesClient struct {
 	APIKey      string
 	ModelName   string
 	HTTPClient  *http.Client
+	// Backoff is the base delay between retries of transient failures.
+	Backoff time.Duration
 }
+
+// maxAttempts bounds retries for transient transport and server errors.
+const maxAttempts = 3
 
 // NewResponsesClient resolves the endpoint once. A base URL may be either the
 // API root (commonly ending in /v1) or the full /responses URL.
@@ -64,6 +69,7 @@ func NewResponsesClient(baseURL, apiKey, model string) *ResponsesClient {
 		APIKey:      apiKey,
 		ModelName:   model,
 		HTTPClient:  &http.Client{Timeout: 600 * time.Second},
+		Backoff:     2 * time.Second,
 	}
 }
 
@@ -93,54 +99,84 @@ func (c *ResponsesClient) Complete(
 	if err != nil {
 		return "", err
 	}
+	var lastErr error
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		if attempt > 0 && c.Backoff > 0 {
+			time.Sleep(c.Backoff << (attempt - 1))
+		}
+		text, retryable, err := c.attempt(ctx, body, opts)
+		if err == nil {
+			return text, nil
+		}
+		lastErr = err
+		if !retryable {
+			return "", err
+		}
+	}
+	return "", lastErr
+}
+
+// attempt performs one request. retryable reports transient transport or
+// server failures that are safe to retry.
+func (c *ResponsesClient) attempt(
+	ctx context.Context,
+	body []byte,
+	opts CompletionOptions,
+) (text string, retryable bool, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.EndpointURL, bytes.NewReader(body))
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+c.APIKey)
 
 	resp, err := c.HTTPClient.Do(req)
 	if err != nil {
-		return "", errorf("could not reach the Responses API: %v", err)
+		if ctx.Err() != nil {
+			return "", false, errorf("responses API request cancelled: %v", err)
+		}
+		return "", true, errorf("could not reach the Responses API: %v", err)
 	}
 	defer resp.Body.Close()
 	responseBody, readErr := io.ReadAll(resp.Body)
 	if readErr != nil {
-		return "", errorf("could not read the Responses API response: %v", readErr)
+		return "", true, errorf("could not read the Responses API response: %v", readErr)
 	}
 	if resp.StatusCode >= 400 {
+		message := errorf(
+			"Responses API returned HTTP %d (%s). Check the endpoint, "+
+				"model name, and API access.",
+			resp.StatusCode, http.StatusText(resp.StatusCode),
+		)
 		switch {
 		case resp.StatusCode == http.StatusNotFound:
-			return "", errorf(
+			return "", false, errorf(
 				"Responses API returned HTTP 404. Check TRAWL_LLM_BASE_URL: " +
 					"use the API base (usually ending in /v1), or provide the " +
 					"full /responses URL. trawl sends POST to that Responses endpoint.",
 			)
 		case opts.JSONMode && resp.StatusCode == http.StatusBadRequest:
-			return "", errorf(
+			return "", false, errorf(
 				"Responses API returned HTTP 400 for JSON mode. Check the " +
 					"model and whether the endpoint supports text.format " +
 					"json_object.",
 			)
+		case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500:
+			return "", true, message
 		default:
-			return "", errorf(
-				"Responses API returned HTTP %d (%s). Check the endpoint, "+
-					"model name, and API access.",
-				resp.StatusCode, http.StatusText(resp.StatusCode),
-			)
+			return "", false, message
 		}
 	}
 
 	var data map[string]any
 	if err := json.Unmarshal(responseBody, &data); err != nil {
-		return "", errorf("invalid Responses API response: %v", err)
+		return "", false, errorf("invalid Responses API response: %v", err)
 	}
-	text, err := ResponseText(data)
+	text, err = ResponseText(data)
 	if err != nil {
-		return "", errorf("invalid Responses API response: %v", err)
+		return "", false, errorf("invalid Responses API response: %v", err)
 	}
-	return text, nil
+	return text, false, nil
 }
 
 // ResponseText extracts text from Responses API output, including endpoints
