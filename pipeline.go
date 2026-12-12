@@ -313,9 +313,21 @@ func Resume(
 		}
 		client = resolved
 	}
-	state, instruction, roundsDone, err := loadState(config.OutputDir)
+	state, instruction, roundsDone, savedDepth, err := loadState(config.OutputDir)
 	if err != nil {
 		return RunResult{}, err
+	}
+	// Resume continues the original run: if the current settings ask for fewer
+	// rounds than the interrupted run (for example trawl.toml's default
+	// depth = 1), keep the saved depth so open gaps are still investigated.
+	if savedDepth > config.Depth {
+		config.report(ProgressEvent{
+			Stage: "resume",
+			Message: fmt.Sprintf(
+				"Using the checkpoint's depth %d instead of %d", savedDepth, config.Depth,
+			),
+		})
+		config.Depth = savedDepth
 	}
 	config.report(ProgressEvent{
 		Stage: "resume",
@@ -475,6 +487,7 @@ func saveProgress(
 
 type resumeState struct {
 	Instruction string               `json:"instruction"`
+	Depth       int                  `json:"depth"`
 	Rounds      int                  `json:"rounds"`
 	FollowUps   []string             `json:"follow_ups"`
 	PerSource   map[string]int       `json:"per_source"`
@@ -516,6 +529,7 @@ func persistState(config RunConfig, state *researchState) error {
 	}
 	checkpoint, err := json.MarshalIndent(resumeState{
 		Instruction: state.Instruction,
+		Depth:       config.Depth,
 		Rounds:      state.Rounds,
 		FollowUps:   followUps,
 		PerSource:   perSource,
@@ -553,33 +567,33 @@ func persistState(config RunConfig, state *researchState) error {
 }
 
 // loadState rebuilds a run from its output directory for Resume.
-func loadState(directory string) (*researchState, string, int, error) {
+func loadState(directory string) (*researchState, string, int, int, error) {
 	checkpointData, err := os.ReadFile(filepath.Join(directory, "state.json"))
 	if err != nil {
-		return nil, "", 0, fmt.Errorf(
+		return nil, "", 0, 0, fmt.Errorf(
 			"cannot resume %s: no state.json checkpoint (was the run interrupted before its first stage?): %w",
 			directory, err,
 		)
 	}
 	var checkpoint resumeState
 	if err := json.Unmarshal(checkpointData, &checkpoint); err != nil {
-		return nil, "", 0, fmt.Errorf("invalid state.json: %w", err)
+		return nil, "", 0, 0, fmt.Errorf("invalid state.json: %w", err)
 	}
 	analysisData, err := os.ReadFile(filepath.Join(directory, "analysis.json"))
 	if err != nil {
-		return nil, "", 0, fmt.Errorf("cannot resume %s: no saved analysis: %w", directory, err)
+		return nil, "", 0, 0, fmt.Errorf("cannot resume %s: no saved analysis: %w", directory, err)
 	}
 	var analysis map[string]any
 	if err := json.Unmarshal(analysisData, &analysis); err != nil {
-		return nil, "", 0, fmt.Errorf("invalid analysis.json: %w", err)
+		return nil, "", 0, 0, fmt.Errorf("invalid analysis.json: %w", err)
 	}
 	evidences, err := loadEvidence(filepath.Join(directory, "evidence.json"))
 	if err != nil {
-		return nil, "", 0, err
+		return nil, "", 0, 0, err
 	}
 	papers, err := loadPapers(filepath.Join(directory, "papers.json"))
 	if err != nil {
-		return nil, "", 0, err
+		return nil, "", 0, 0, err
 	}
 	store := evidence.New(evidences)
 	scout := &ScoutReport{Store: store, PerSource: checkpoint.PerSource, Errors: checkpoint.Errors, Papers: papers}
@@ -595,7 +609,7 @@ func loadState(directory string) (*researchState, string, int, error) {
 		Rounds:      checkpoint.Rounds,
 		FollowUps:   checkpoint.FollowUps,
 		Scouting:    ScoutingOptions{},
-	}, checkpoint.Instruction, checkpoint.Rounds, nil
+	}, checkpoint.Instruction, checkpoint.Rounds, checkpoint.Depth, nil
 }
 
 func loadEvidence(path string) ([]*records.Evidence, error) {

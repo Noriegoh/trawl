@@ -407,13 +407,42 @@ func TestFailedLaterRoundKeepsCheckpointedAnalysis(t *testing.T) {
 	}
 	var checkpoint struct {
 		Instruction string `json:"instruction"`
+		Depth       int    `json:"depth"`
 		Rounds      int    `json:"rounds"`
 	}
 	if err := json.Unmarshal([]byte(readFile(t, dir, "state.json")), &checkpoint); err != nil {
 		t.Fatal(err)
 	}
-	if checkpoint.Rounds != 1 || checkpoint.Instruction != "what is rope" {
+	if checkpoint.Rounds != 1 || checkpoint.Instruction != "what is rope" || checkpoint.Depth != 2 {
 		t.Fatalf("unexpected checkpoint: %#v", checkpoint)
+	}
+}
+
+func TestResumeKeepsTheCheckpointDepthWhenSettingsAreLower(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := Run(
+		context.Background(),
+		"what is rope",
+		RunConfig{OutputDir: dir, Sources: []string{}, MaxPerSource: 1, Depth: 2, Handoff: false},
+		&fakeLLM{model: "fake", gaps: true, failAnalysisAt: 2},
+	); err == nil {
+		t.Fatal("expected round 2 to fail so the checkpoint stays at round 1")
+	}
+
+	// Resuming with depth 1 (for example trawl.toml's default) must still
+	// continue the original depth-2 run while open gaps remain.
+	recovered := &fakeLLM{model: "fake", gaps: true}
+	result, err := Resume(
+		context.Background(),
+		RunConfig{OutputDir: dir, Sources: []string{}, MaxPerSource: 1, Depth: 1, Handoff: false},
+		recovered,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Rounds != 2 || recovered.analyses != 1 {
+		t.Fatalf("expected the saved depth 2 to continue with one round, got %d rounds and %d analyses",
+			result.Rounds, recovered.analyses)
 	}
 }
 
