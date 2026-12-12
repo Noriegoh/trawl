@@ -1,0 +1,330 @@
+package trawl
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/Noriegoh/trawl/internal/llm"
+	"github.com/Noriegoh/trawl/internal/records"
+)
+
+func exists(dir, name string) bool {
+	_, err := os.Stat(filepath.Join(dir, name))
+	return err == nil
+}
+
+func readFile(t *testing.T, dir, name string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dir, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// fakeLLM is a deterministic scripted model for pipeline tests.
+type fakeLLM struct {
+	model       string
+	gaps        bool
+	analyses    int
+	users       []string
+	systems     []string
+	emptyWrites int
+	alwaysEmpty bool
+}
+
+func (f *fakeLLM) Model() string { return f.model }
+
+func (f *fakeLLM) Complete(
+	_ context.Context, system, user string, _ llm.CompletionOptions,
+) (string, error) {
+	f.systems = append(f.systems, system)
+	f.users = append(f.users, user)
+	switch {
+	case strings.Contains(system, "planning stage") && !strings.Contains(system, "follow-up round"):
+		return `{"sub_questions":[{"question":"what is rope","rationale":"core"}],"success_criteria":["cite evidence"]}`, nil
+	case strings.Contains(system, "follow-up round"):
+		return `{"sub_questions":[{"question":"rope extrapolation limits","rationale":"gap"}]}`, nil
+	case strings.Contains(system, "analysis stage"):
+		f.analyses++
+		var gaps []any
+		if f.gaps && f.analyses == 1 {
+			gaps = []any{"extrapolation beyond training length"}
+		}
+		var paperIDs []string
+		for _, match := range regexp.MustCompile(`(?m)^### (P[^:]+):`).FindAllStringSubmatch(user, -1) {
+			paperIDs = append(paperIDs, match[1])
+		}
+		return mustJSON(testAnalysis(paperIDs, gaps)), nil
+	case strings.Contains(system, "writing stage"):
+		if f.alwaysEmpty {
+			return "", nil
+		}
+		if f.emptyWrites > 0 {
+			f.emptyWrites--
+			return "   \n", nil
+		}
+		return "A grounded section [Edeadbeef00].", nil
+	default:
+		return "A grounded section with no fake citations [Edeadbeef00].", nil
+	}
+}
+
+func testAnalysis(paperIDs []string, gaps []any) map[string]any {
+	analyses := []any{}
+	for _, id := range paperIDs {
+		analyses = append(analyses, map[string]any{
+			"paper_id": id, "title": "test paper", "relevance": "direct",
+			"relevance_reason": "test relevance", "research_question": "test question",
+			"method": "test method", "assumptions": []any{},
+			"algorithm_steps": []any{"test step"}, "experimental_setup": "test setup",
+			"reported_results": "test results", "limitations": []any{},
+			"evidence_ids": []any{},
+		})
+	}
+	if gaps == nil {
+		gaps = []any{}
+	}
+	return map[string]any{
+		"landscape":                   "small landscape",
+		"algorithm":                   "scale positions",
+		"results":                     "",
+		"limitations":                 "",
+		"contradictions":              []any{},
+		"paper_analyses":              analyses,
+		"comparisons":                 []any{},
+		"agreements":                  []any{},
+		"disagreements":               []any{},
+		"non_comparable_results":      []any{},
+		"implementation_implications": []any{},
+		"decisions": []any{
+			map[string]any{
+				"topic": "scaling", "decision": "use rope", "alternatives": []any{},
+				"rationale": "cheap", "evidence_ids": []any{},
+			},
+		},
+		"gaps": gaps,
+		"research_proposal": map[string]any{
+			"confidence":              "low",
+			"thesis":                  "Scale positions as the initial implementation.",
+			"components":              []any{},
+			"algorithm_steps":         []any{"Scale positions before attention."},
+			"design_choices":          []any{},
+			"testable_hypotheses":     []any{},
+			"validation_plan":         []any{"Compare long-context accuracy."},
+			"integration_risks":       []any{},
+			"unsupported_assumptions": []any{},
+			"experiment_plan": map[string]any{
+				"baselines":          []any{"test baseline"},
+				"ablations":          []any{"test ablation"},
+				"metrics":            []any{"test metric"},
+				"datasets_or_inputs": []any{"test input"},
+				"milestones": []any{
+					map[string]any{"phase": "test", "goal": "test", "exit_criteria": "test"},
+				},
+				"acceptance_criteria":    []any{"test criterion"},
+				"compute_and_data_needs": []any{"test compute"},
+			},
+			"proposal_critique": map[string]any{
+				"weaknesses":                   []any{"test weakness"},
+				"missing_evidence":             []any{"test missing evidence"},
+				"what_would_change_the_design": []any{"test result"},
+			},
+		},
+	}
+}
+
+func mustJSON(value any) string {
+	data, err := json.Marshal(value)
+	if err != nil {
+		panic(err)
+	}
+	return string(data)
+}
+
+func TestPlannerFallsBackOnGarbage(t *testing.T) {
+	plan, err := MakePlan(context.Background(), "anything", garbageLLM{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.SubQuestions) < 3 {
+		t.Fatalf("expected fallback plan with >= 3 questions, got %d", len(plan.SubQuestions))
+	}
+}
+
+type garbageLLM struct{}
+
+func (garbageLLM) Model() string { return "test-garbage" }
+
+func (garbageLLM) Complete(
+	_ context.Context, _, _ string, _ llm.CompletionOptions,
+) (string, error) {
+	return "not json", nil
+}
+
+func TestPipelineEndToEnd(t *testing.T) {
+	dir := t.TempDir()
+	model := &fakeLLM{model: "fake"}
+
+	result, err := Run(
+		context.Background(),
+		"what is rope",
+		RunConfig{OutputDir: dir, Sources: []string{}, MaxPerSource: 1, Handoff: true},
+		model,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"paper.md", "brief.md", "evidence.json", "report.md", "handoff.json", "handoff.md", "analysis.json", "plan.json"} {
+		if !exists(dir, name) {
+			t.Fatalf("missing artifact %s", name)
+		}
+	}
+	if len(result.Decisions) != 1 {
+		t.Fatalf("expected 1 decision, got %d", len(result.Decisions))
+	}
+	if strings.Contains(result.Paper, "Edeadbeef00") {
+		t.Fatal("unknown citation should have been removed")
+	}
+	found := false
+	for _, problem := range result.Problems {
+		if strings.Contains(problem, "unknown citation") {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("expected an unknown-citation problem, got %#v", result.Problems)
+	}
+	if result.Rounds != 1 {
+		t.Fatalf("expected 1 round, got %d", result.Rounds)
+	}
+	proposal, ok := result.Analysis["research_proposal"].(map[string]any)
+	if !ok || !strings.HasPrefix(proposal["thesis"].(string), "Scale positions") {
+		t.Fatalf("unexpected proposal: %#v", result.Analysis["research_proposal"])
+	}
+	if !strings.Contains(model.users[len(model.users)-2], "Scale positions as the initial implementation.") {
+		t.Fatal("the paper writer should receive the structured proposal")
+	}
+}
+
+func TestDigDeeperAddsRoundWhenGapsExist(t *testing.T) {
+	dir := t.TempDir()
+	model := &fakeLLM{model: "fake", gaps: true}
+
+	result, err := Run(
+		context.Background(),
+		"what is rope",
+		RunConfig{OutputDir: dir, Sources: []string{}, MaxPerSource: 1, Depth: 3},
+		model,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Rounds != 2 {
+		t.Fatalf("expected 2 rounds, got %d", result.Rounds)
+	}
+	if len(result.FollowUps) != 1 || result.FollowUps[0] != "rope extrapolation limits" {
+		t.Fatalf("unexpected follow-ups: %#v", result.FollowUps)
+	}
+	if len(result.Plan.SubQuestions) != 2 {
+		t.Fatalf("expected follow-up question to join the plan, got %d", len(result.Plan.SubQuestions))
+	}
+	if model.analyses != 2 {
+		t.Fatalf("expected two analyses, got %d", model.analyses)
+	}
+	report := readFile(t, dir, "report.md")
+	if !strings.Contains(report, "Follow-up questions") {
+		t.Fatal("report should list follow-up questions")
+	}
+}
+
+func TestNoHandoffFlagSkipsFiles(t *testing.T) {
+	dir := t.TempDir()
+	result, err := Run(
+		context.Background(),
+		"what is rope",
+		RunConfig{OutputDir: dir, Sources: []string{}, MaxPerSource: 1, Handoff: false},
+		&fakeLLM{model: "fake"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.HandoffPath != "" {
+		t.Fatalf("unexpected handoff path: %q", result.HandoffPath)
+	}
+	if exists(dir, "handoff.json") {
+		t.Fatal("handoff.json should not be written")
+	}
+}
+
+func TestEmptyWriterOutputIsRetriedBeforeSaving(t *testing.T) {
+	dir := t.TempDir()
+	model := &fakeLLM{model: "fake", emptyWrites: 1}
+
+	result, err := Run(
+		context.Background(),
+		"what is rope",
+		RunConfig{OutputDir: dir, Sources: []string{}, MaxPerSource: 1, Handoff: false},
+		model,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if model.emptyWrites != 0 {
+		t.Fatal("the empty writer response should have been retried")
+	}
+	if strings.TrimSpace(result.Paper) == "" {
+		t.Fatal("paper should not be empty")
+	}
+	if strings.TrimSpace(readFile(t, dir, "paper.md")) == "" {
+		t.Fatal("saved paper.md should not be empty")
+	}
+}
+
+func TestEmptyWriterOutputFailsWithoutSaving(t *testing.T) {
+	dir := t.TempDir()
+	_, err := Run(
+		context.Background(),
+		"what is rope",
+		RunConfig{OutputDir: dir, Sources: []string{}, MaxPerSource: 1, Handoff: false},
+		&fakeLLM{model: "fake", alwaysEmpty: true},
+	)
+	if err == nil || !strings.Contains(err.Error(), "empty research report twice") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if exists(dir, "paper.md") || exists(dir, "brief.md") {
+		t.Fatal("empty deliverables must not be saved")
+	}
+}
+
+func TestHasLeads(t *testing.T) {
+	if HasLeads(map[string]any{}) {
+		t.Fatal("empty analysis has no leads")
+	}
+	if !HasLeads(map[string]any{"gaps": []any{"missing benchmark"}}) {
+		t.Fatal("gaps are leads")
+	}
+	if !HasLeads(map[string]any{"contradictions": []any{"conflicting result"}}) {
+		t.Fatal("contradictions are leads")
+	}
+}
+
+func TestPlanJSONPreservesFieldOrder(t *testing.T) {
+	text, err := PlanJSON(records.ResearchPlan{
+		Instruction:     "rope",
+		SubQuestions:    []records.SubQuestion{{ID: "Q1", Question: "what is rope"}},
+		SuccessCriteria: []string{"cite evidence"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(text, "{\n  \"instruction\": \"rope\",\n  \"sub_questions\": [") {
+		t.Fatalf("unexpected plan JSON:\n%s", text)
+	}
+}

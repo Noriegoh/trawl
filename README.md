@@ -28,8 +28,37 @@ flowchart LR
 
 ## Install
 
+Requires Go 1.24+. Build a single self-contained binary (no Python or local
+runtime setup needed):
+
 ```powershell
-pip install -e ".[dev]"
+go build -o trawl.exe ./cmd/trawl
+```
+
+Or run it directly during development:
+
+```powershell
+go run ./cmd/trawl research "rope scaling in long-context attention"
+```
+
+## Use as a library (SDK)
+
+The root package is the API surface, so a Go program or agent can call the
+pipeline without the CLI:
+
+```go
+import (
+    "context"
+
+    trawl "github.com/Noriegoh/trawl"
+)
+
+result, err := trawl.Run(
+    context.Background(),
+    "advanced GPU-based hydraulic erosion simulation",
+    trawl.DefaultRunConfig("runs/erosion"),
+    nil, // nil resolves TRAWL_LLM_BASE_URL / TRAWL_LLM_API_KEY, or pass a client
+)
 ```
 
 ## Use
@@ -180,8 +209,7 @@ URL is valid.
 
 The client sends `instructions`, `input`, and `max_output_tokens`, then reads
 the Responses API `output_text`. `backend = "subq"` and `backend = "openai"`
-both use this same Responses API adapter; no SubQ-specific Python SDK is
-required. `auto` requires endpoint credentials and fails before a run starts
+both use this same Responses API adapter; no SubQ-specific SDK is required. `auto` requires endpoint credentials and fails before a run starts
 when they are missing. trawl does not substitute a local/extractive model:
 every production analysis run goes through the configured Responses API.
 Tests inject deterministic fake clients directly; those are not user-facing
@@ -200,5 +228,5 @@ Optional keys: `TAVILY_API_KEY` (enables the web scout), `GITHUB_TOKEN` (higher 
 ## Tests
 
 ```powershell
-pytest
+go test ./...
 ```

@@ -1,0 +1,317 @@
+package scouts
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Noriegoh/trawl/internal/records"
+)
+
+func TestRelevanceUsesWholeTermsNotSubstrings(t *testing.T) {
+	terms := []string{"rope", "transformer", "long-context"}
+	if got := Relevance("A rope method for long-context transformer models", terms); got != 3 {
+		t.Fatalf("expected 3 relevant terms, got %d", got)
+	}
+	if got := Relevance("A telescope is used by former students", terms); got != 0 {
+		t.Fatalf("substrings must not match, got %d", got)
+	}
+	if !IsRelevant("A rope method for long-context transformer models", terms) {
+		t.Fatal("relevant text should pass the gate")
+	}
+	if IsRelevant("A rope telescope study of former students", terms) {
+		t.Fatal("unrelated text should fail the gate")
+	}
+}
+
+func TestHyphenatedQueryTermMatchesSpaces(t *testing.T) {
+	if got := Relevance("long context models", []string{"long-context"}); got != 1 {
+		t.Fatalf("expected hyphenated term to match spaces, got %d", got)
+	}
+}
+
+func TestTopSentencesDedupesAndRanksRelevance(t *testing.T) {
+	sentence := "Rotary embeddings improve long-context transformer position handling."
+	text := sentence + " " + sentence + " A loosely related transformer model was discussed elsewhere."
+	selected := TopSentences(text, []string{"rotary", "long-context"}, 3)
+	if len(selected) != 1 {
+		t.Fatalf("expected 1 selected sentence, got %d: %#v", len(selected), selected)
+	}
+	if selected[0] != sentence {
+		t.Fatalf("unexpected selection: %q", selected[0])
+	}
+}
+
+func TestArxivSearchRequiresCoreTermsNotModifierPhrase(t *testing.T) {
+	var gotQuery string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotQuery = r.URL.Query().Get("search_query")
+		_, _ = io.WriteString(w, `<feed xmlns="http://www.w3.org/2005/Atom"></feed>`)
+	}))
+	defer server.Close()
+	previous := arxivAPI
+	arxivAPI = server.URL
+	t.Cleanup(func() { arxivAPI = previous })
+
+	ctx := &Context{
+		MaxPerSource: 3,
+		Anchor:       []string{"advanced", "gpu-based", "hydraulic", "erosion", "simulation"},
+	}
+	if _, err := ArxivScout("Advanced GPU-based hydraulic erosion simulation", ctx); err != nil {
+		t.Fatal(err)
+	}
+	if gotQuery != "all:hydraulic AND all:erosion" {
+		t.Fatalf("unexpected arXiv query: %q", gotQuery)
+	}
+}
+
+func TestSemanticScholarUsesTopicAndQuestionTerms(t *testing.T) {
+	var gotQuery string
+	previousGet := ssJSONGet
+	previousHas := ssHasRequested
+	previousInterval := ssRequestInterval
+	ssJSONGet = func(rawURL string, _ ...RequestOptions) (map[string]any, error) {
+		parsed, err := url.Parse(rawURL)
+		if err != nil {
+			return nil, err
+		}
+		gotQuery = parsed.Query().Get("query")
+		return map[string]any{"data": []any{}}, nil
+	}
+	ssHasRequested = false
+	ssRequestInterval = 0
+	t.Cleanup(func() {
+		ssJSONGet = previousGet
+		ssHasRequested = previousHas
+		ssRequestInterval = previousInterval
+	})
+
+	ctx := &Context{
+		MaxPerSource: 3,
+		Anchor:       []string{"advanced", "gpu-based", "hydraulic", "erosion", "simulation"},
+	}
+	question := "Which hydraulic erosion models use virtual-pipes and shallow-water schemes?"
+	if _, err := SemanticScholarScout(question, ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"hydraulic erosion", "virtual-pipes", "shallow-water"} {
+		if !strings.Contains(gotQuery, want) {
+			t.Fatalf("query %q missing %q", gotQuery, want)
+		}
+	}
+}
+
+func TestSemanticScholarRequestsAreSpaced(t *testing.T) {
+	clock := 0.0
+	var requestTimes []float64
+	previousNow, previousSleep := ssNow, ssSleep
+	previousGet, previousHas := ssJSONGet, ssHasRequested
+	previousInterval := ssRequestInterval
+	ssNow = func() time.Time { return time.Unix(0, int64(clock*float64(time.Second))) }
+	ssSleep = func(delay time.Duration) { clock += delay.Seconds() }
+	ssJSONGet = func(string, ...RequestOptions) (map[string]any, error) {
+		requestTimes = append(requestTimes, clock)
+		return map[string]any{"data": []any{}}, nil
+	}
+	ssHasRequested = false
+	ssRequestInterval = time.Second
+	t.Cleanup(func() {
+		ssNow, ssSleep = previousNow, previousSleep
+		ssJSONGet, ssHasRequested = previousGet, previousHas
+		ssRequestInterval = previousInterval
+	})
+
+	if _, err := rateLimitedJSONGet("https://example.test/one"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rateLimitedJSONGet("https://example.test/two"); err != nil {
+		t.Fatal(err)
+	}
+	if delta := requestTimes[1] - requestTimes[0]; delta < ssRequestInterval.Seconds() {
+		t.Fatalf("requests were only %.2fs apart", delta)
+	}
+}
+
+func TestSemanticScholarSendsAPIKeyAndLongerBackoff(t *testing.T) {
+	t.Setenv("S2_API_KEY", "s2-secret")
+	var gotHeaders map[string]string
+	var gotBackoff time.Duration
+	previousGet, previousHas := ssJSONGet, ssHasRequested
+	previousInterval := ssRequestInterval
+	ssJSONGet = func(_ string, options ...RequestOptions) (map[string]any, error) {
+		gotHeaders = options[0].Headers
+		gotBackoff = options[0].BackoffBase
+		return map[string]any{"data": []any{}}, nil
+	}
+	ssHasRequested = false
+	ssRequestInterval = 0
+	t.Cleanup(func() {
+		ssJSONGet, ssHasRequested = previousGet, previousHas
+		ssRequestInterval = previousInterval
+	})
+
+	if _, err := rateLimitedJSONGet("https://example.test/search"); err != nil {
+		t.Fatal(err)
+	}
+	if gotHeaders["x-api-key"] != "s2-secret" {
+		t.Fatalf("unexpected headers: %#v", gotHeaders)
+	}
+	if gotBackoff != 5*time.Second {
+		t.Fatalf("unexpected backoff: %v", gotBackoff)
+	}
+}
+
+func TestWikipediaDiscardsMatchesWithoutTopicOverlap(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/search"):
+			_, _ = io.WriteString(w, `{"query":{"search":[{"title":"Hydraulic cylinder"},{"title":"Hydraulic erosion"}]}}`)
+		case strings.Contains(r.URL.Path, "Hydraulic_cylinder"):
+			_, _ = io.WriteString(w, `{"extract":"A hydraulic cylinder converts fluid pressure into linear force.","content_urls":{"desktop":{"page":"https://example.test/cylinder"}}}`)
+		default:
+			_, _ = io.WriteString(w, `{"extract":"Hydraulic erosion transports soil and sediment in flowing water.","content_urls":{"desktop":{"page":"https://example.test/erosion"}}}`)
+		}
+	}))
+	defer server.Close()
+	previousSearch, previousSummary := wikipediaSearch, wikipediaSummary
+	wikipediaSearch = server.URL + "/search?srsearch="
+	wikipediaSummary = server.URL + "/summary/"
+	t.Cleanup(func() {
+		wikipediaSearch, wikipediaSummary = previousSearch, previousSummary
+	})
+
+	ctx := &Context{MaxPerSource: 3, Anchor: []string{"hydraulic", "erosion", "gpu"}}
+	results, err := WikipediaScout("hydraulic erosion GPU simulation", ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != 1 || results[0].Source.Title != "Hydraulic erosion" {
+		t.Fatalf("unexpected results: %#v", results)
+	}
+}
+
+func TestFetchPDFRetriesPublisherBlockWithBrowserAgent(t *testing.T) {
+	var agents []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		agents = append(agents, r.UserAgent())
+		if r.UserAgent() != BrowserUA {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		_, _ = w.Write([]byte("%PDF-1.7 real pdf"))
+	}))
+	defer server.Close()
+
+	data, err := FetchPDF(server.URL+"/paper.pdf", time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "%PDF-1.7 real pdf" {
+		t.Fatalf("unexpected data: %q", data)
+	}
+	if len(agents) != 2 || agents[0] != UserAgent || agents[1] != BrowserUA {
+		t.Fatalf("unexpected agents: %#v", agents)
+	}
+}
+
+func TestFetchPDFResolvesLandingPageToDeclaredPDF(t *testing.T) {
+	var requests []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests = append(requests, r.URL.Path)
+		if r.URL.Path == "/article" {
+			_, _ = io.WriteString(w, `<html><head><meta name="citation_pdf_url" content="/downloads/article.pdf"></head></html>`)
+			return
+		}
+		_, _ = w.Write([]byte("%PDF-1.7 resolved pdf"))
+	}))
+	defer server.Close()
+
+	data, err := FetchPDF(server.URL+"/article", time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "%PDF-1.7 resolved pdf" {
+		t.Fatalf("unexpected data: %q", data)
+	}
+	if strings.Join(requests, ",") != "/article,/downloads/article.pdf" {
+		t.Fatalf("unexpected requests: %#v", requests)
+	}
+}
+
+func TestFetchPDFReportsNonPDFContent(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, "<html>not a paper</html>")
+	}))
+	defer server.Close()
+
+	if _, err := FetchPDF(server.URL+"/article", time.Second); err == nil ||
+		!strings.Contains(err.Error(), "not a PDF") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestValidatePDFHeaderAndEOF(t *testing.T) {
+	if err := validatePDF([]byte("\n\n\n\n\n")); err == nil ||
+		!strings.Contains(err.Error(), "missing PDF header") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if err := validatePDF([]byte("%PDF-1.7\nincomplete")); err == nil ||
+		!strings.Contains(err.Error(), "missing EOF marker") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if err := validatePDF([]byte("%PDF-1.7\nbody\n%%EOF")); err != nil {
+		t.Fatalf("valid PDF header/EOF rejected: %v", err)
+	}
+}
+
+func TestDocumentEvidenceSelectsOneSentencePerPage(t *testing.T) {
+	paper := records.PaperDocument{
+		Source: records.NewSource("https://example.test/paper", "paper", "arxiv"),
+		FullText: "[page 1]\nHydraulic erosion transports sediment across the terrain surface.\n\f\n" +
+			"[page 2]\nGPU compute shaders update the heightfield in parallel for every step.",
+	}
+	items := DocumentEvidence(paper, []string{"hydraulic", "erosion", "gpu", "heightfield"}, 5)
+	if len(items) != 2 {
+		t.Fatalf("expected one item per page, got %d: %#v", len(items), items)
+	}
+	pages := map[int]bool{}
+	for _, item := range items {
+		if item.Page == nil {
+			t.Fatal("page evidence must carry a page number")
+		}
+		pages[*item.Page] = true
+	}
+	if !pages[1] || !pages[2] {
+		t.Fatalf("unexpected pages: %#v", pages)
+	}
+}
+
+func TestSentencesRequireMinimumLength(t *testing.T) {
+	short := "Too short."
+	long := "This sentence is deliberately long enough to pass the forty rune threshold."
+	got := Sentences(short + " " + long)
+	if len(got) != 1 || got[0] != long {
+		t.Fatalf("unexpected sentences: %#v", got)
+	}
+}
+
+func TestFileURLUsesWindowsPathForm(t *testing.T) {
+	got := FileURL(`C:\Users\norie\paper.pdf`)
+	if !strings.HasPrefix(got, "file:///") || !strings.Contains(got, "paper.pdf") {
+		t.Fatalf("unexpected file URL: %q", got)
+	}
+}
+
+func TestShortHashIsDeterministic(t *testing.T) {
+	if shortHash("same") != shortHash("same") {
+		t.Fatal("shortHash must be deterministic")
+	}
+	if len(shortHash("same")) != 10 {
+		t.Fatalf("unexpected hash length: %q", shortHash("same"))
+	}
+}
