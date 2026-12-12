@@ -40,17 +40,18 @@ type Artifact struct {
 
 // ResultSummary is the compact, agent-readable outcome of a run.
 type ResultSummary struct {
-	OutputDir   string             `json:"output_dir"`
-	Rounds      int                `json:"rounds"`
-	Evidence    int                `json:"evidence"`
-	Sources     int                `json:"sources"`
-	Papers      int                `json:"papers"`
-	Decisions   []records.Decision `json:"decisions"`
-	Problems    []string           `json:"problems"`
-	Thesis      string             `json:"thesis,omitempty"`
-	Confidence  string             `json:"confidence,omitempty"`
-	HandoffPath string             `json:"handoff_path,omitempty"`
-	Artifacts   []Artifact         `json:"artifacts"`
+	OutputDir       string             `json:"output_dir"`
+	Rounds          int                `json:"rounds"`
+	Evidence        int                `json:"evidence"`
+	Sources         int                `json:"sources"`
+	Papers          int                `json:"papers"`
+	Decisions       []records.Decision `json:"decisions"`
+	Problems        []string           `json:"problems"`
+	Thesis          string             `json:"thesis,omitempty"`
+	Confidence      string             `json:"confidence,omitempty"`
+	HandoffPath     string             `json:"handoff_path,omitempty"`
+	DesignBriefPath string             `json:"design_brief_path,omitempty"`
+	Artifacts       []Artifact         `json:"artifacts"`
 }
 
 // JobSnapshot is a race-free copy of a job's state.
@@ -225,13 +226,14 @@ func (m *Manager) Cancel(id string) bool {
 
 func summarize(result trawl.RunResult, outputDir string) *ResultSummary {
 	summary := &ResultSummary{
-		OutputDir:   outputDir,
-		Rounds:      result.Rounds,
-		Papers:      len(result.Papers),
-		Decisions:   result.Decisions,
-		Problems:    result.Problems,
-		HandoffPath: result.HandoffPath,
-		Artifacts:   listArtifacts(outputDir),
+		OutputDir:       outputDir,
+		Rounds:          result.Rounds,
+		Papers:          len(result.Papers),
+		Decisions:       result.Decisions,
+		Problems:        result.Problems,
+		HandoffPath:     result.HandoffPath,
+		DesignBriefPath: result.DesignBriefPath,
+		Artifacts:       listArtifacts(outputDir),
 	}
 	if result.Scout != nil && result.Scout.Store != nil {
 		summary.Evidence = result.Scout.Store.Len()

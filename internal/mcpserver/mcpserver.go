@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -69,6 +70,19 @@ func New(version string) *mcp.Server {
 			return nil, nil, fmt.Errorf("unknown run_id %q", args.RunID)
 		}
 		return nil, jsonText(map[string]any{"run_id": args.RunID, "cancel_requested": true}), nil
+	})
+
+	mcp.AddTool(server, &mcp.Tool{
+		Name: "trawl_adoption_report",
+		Description: "Measure how much an implementation adopted a research run's proposal: " +
+			"maps each proposal component to implementation evidence, scores influence, and " +
+			"suggests the next research questions. Requires model credentials.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, args adoptionReportArgs) (*mcp.CallToolResult, any, error) {
+		text, err := adoptionReport(ctx, args)
+		if err != nil {
+			return nil, nil, err
+		}
+		return nil, text, nil
 	})
 
 	mcp.AddTool(server, &mcp.Tool{
@@ -153,6 +167,12 @@ type handoffArgs struct {
 type inspectRunArgs struct {
 	RunDir       string `json:"run_dir" jsonschema:"run output directory to inspect"`
 	IncludePaper bool   `json:"include_paper,omitempty" jsonschema:"include paper.md (truncated at 40k characters)"`
+}
+
+type adoptionReportArgs struct {
+	RunDir            string `json:"run_dir" jsonschema:"research run directory containing analysis.json"`
+	ImplementationDir string `json:"implementation_dir" jsonschema:"directory containing the implementation to audit"`
+	Output            string `json:"output,omitempty" jsonschema:"output directory for adoption.json/md; defaults to run_dir"`
 }
 
 func startResearch(manager *Manager, args researchStartArgs) (string, error) {
@@ -373,6 +393,48 @@ func inspectRun(args inspectRunArgs) (string, error) {
 		out["paper_md"] = readCapped(filepath.Join(args.RunDir, "paper.md"), 40_000)
 	}
 	return jsonText(out), nil
+}
+
+func adoptionReport(ctx context.Context, args adoptionReportArgs) (string, error) {
+	if args.RunDir == "" || args.ImplementationDir == "" {
+		return "", errors.New("run_dir and implementation_dir are required")
+	}
+	data, err := os.ReadFile(filepath.Join(args.RunDir, "analysis.json"))
+	if err != nil {
+		return "", err
+	}
+	var analysis map[string]any
+	if err := json.Unmarshal(data, &analysis); err != nil {
+		return "", fmt.Errorf("invalid analysis.json: %w", err)
+	}
+	implementation, files, err := trawl.CollectImplementationFiles(args.ImplementationDir, 0)
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(implementation) == "" {
+		return "", errors.New("no readable implementation files were found")
+	}
+	client, err := llm.GetClient("", "auto")
+	if err != nil {
+		return "", err
+	}
+	report, err := trawl.ReviewAdoption(ctx, trawl.DesignBrief(analysis), implementation, client)
+	if err != nil {
+		return "", err
+	}
+	output := args.Output
+	if output == "" {
+		output = args.RunDir
+	}
+	if err := trawl.SaveAdoption(output, report); err != nil {
+		return "", err
+	}
+	return jsonText(map[string]any{
+		"influence":      trawl.InfluenceScore(report),
+		"files_reviewed": files,
+		"output_dir":     output,
+		"report":         report,
+	}), nil
 }
 
 func doctorReport() string {

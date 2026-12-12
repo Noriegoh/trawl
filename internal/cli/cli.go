@@ -3,6 +3,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -33,8 +34,61 @@ func New() *cobra.Command {
 		SilenceErrors: true, // main prints the error once
 	}
 	root.AddCommand(newResearchCommand(), newDoctorCommand(), newInitCommand(),
-		newScoutsCommand(), newHandoffCommand(), newMCPCommand())
+		newScoutsCommand(), newHandoffCommand(), newMCPCommand(), newAdoptionCommand())
 	return root
+}
+
+// newAdoptionCommand measures how much an implementation adopted a proposal.
+func newAdoptionCommand() *cobra.Command {
+	var runDir, implementationDir, output string
+	cmd := &cobra.Command{
+		Use:   "adoption",
+		Short: "Measure how much an implementation adopted a run's research proposal",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if runDir == "" || implementationDir == "" {
+				return fmt.Errorf("--run and --impl are required")
+			}
+			data, err := os.ReadFile(filepath.Join(runDir, "analysis.json"))
+			if err != nil {
+				return err
+			}
+			var analysis map[string]any
+			if err := json.Unmarshal(data, &analysis); err != nil {
+				return fmt.Errorf("invalid analysis.json: %w", err)
+			}
+			implementation, files, err := trawl.CollectImplementationFiles(implementationDir, 0)
+			if err != nil {
+				return err
+			}
+			if strings.TrimSpace(implementation) == "" {
+				return fmt.Errorf("no readable implementation files found in %s", implementationDir)
+			}
+			client, err := llm.GetClient("", "auto")
+			if err != nil {
+				return err
+			}
+			report, err := trawl.ReviewAdoption(
+				cmd.Context(), trawl.DesignBrief(analysis), implementation, client,
+			)
+			if err != nil {
+				return err
+			}
+			if output == "" {
+				output = runDir
+			}
+			if err := trawl.SaveAdoption(output, report); err != nil {
+				return err
+			}
+			fmt.Printf("influence     : %.2f\n", trawl.InfluenceScore(report))
+			fmt.Printf("files reviewed: %d\n", len(files))
+			fmt.Printf("wrote         : %s\n", filepath.Join(output, "adoption.json"))
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&runDir, "run", "", "Research run directory containing analysis.json.")
+	cmd.Flags().StringVar(&implementationDir, "impl", "", "Implementation directory to audit.")
+	cmd.Flags().StringVarP(&output, "output", "o", "", "Output directory (default: the run directory).")
+	return cmd
 }
 
 // newMCPCommand serves trawl's tools over the Model Context Protocol on stdio.
@@ -268,7 +322,7 @@ func runResearch(cmd *cobra.Command, args []string, flags *researchFlags) error 
 	if result.HandoffPath != "" {
 		fmt.Printf("handoff       : %s\n", result.HandoffPath)
 	}
-	fmt.Println("wrote         : paper.md, brief.md, analysis.*, papers.*, evidence.*, report.md")
+	fmt.Println("wrote         : paper.md, brief.md, design_brief.md, analysis.*, papers.*, evidence.*, report.md")
 	return nil
 }
 

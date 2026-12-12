@@ -141,8 +141,8 @@ func TestServerExposesTools(t *testing.T) {
 	}
 	for _, want := range []string{
 		"trawl_research_start", "trawl_research_status", "trawl_research_result",
-		"trawl_research_cancel", "trawl_handoff", "trawl_inspect_run",
-		"trawl_scouts", "trawl_doctor",
+		"trawl_research_cancel", "trawl_handoff", "trawl_adoption_report",
+		"trawl_inspect_run", "trawl_scouts", "trawl_doctor",
 	} {
 		if !names[want] {
 			t.Fatalf("missing tool %q; got %#v", want, names)

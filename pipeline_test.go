@@ -181,7 +181,7 @@ func TestPipelineEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"paper.md", "brief.md", "evidence.json", "report.md", "handoff.json", "handoff.md", "analysis.json", "plan.json"} {
+	for _, name := range []string{"paper.md", "brief.md", "design_brief.md", "evidence.json", "report.md", "handoff.json", "handoff.md", "analysis.json", "plan.json"} {
 		if !exists(dir, name) {
 			t.Fatalf("missing artifact %s", name)
 		}
@@ -211,6 +211,9 @@ func TestPipelineEndToEnd(t *testing.T) {
 	}
 	if !strings.Contains(model.users[len(model.users)-2], "Scale positions as the initial implementation.") {
 		t.Fatal("the paper writer should receive the structured proposal")
+	}
+	if brief := readFile(t, dir, "design_brief.md"); !strings.Contains(brief, "Scale positions as the initial implementation.") {
+		t.Fatalf("design brief should lead with the proposal:\n%s", brief)
 	}
 }
 

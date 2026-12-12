@@ -45,14 +45,17 @@ Read in this order:
 
 1. `report.md` - run health (scout errors, papers analyzed). If most papers
    are abstract-only, treat detailed claims as unverified.
-2. `paper.md` - the main deliverable: analysis, proposed system, experiment
+2. `design_brief.md` - the decision-first proposal: thesis, components with
+   provenance, design choices and their basis, algorithm, hypotheses, and the
+   experiment plan. Read this before implementing anything.
+3. `paper.md` - the main deliverable: analysis, proposed system, experiment
    plan, critique.
-3. `handoff.json` - machine-readable decisions (`id`, `status`, `evidence`,
+4. `handoff.json` - machine-readable decisions (`id`, `status`, `evidence`,
    `sources`). Use `trawl_handoff` to list/show/approve/reject/done.
-4. `analysis.json` - only for structured fields: `gaps`, `comparisons`,
+5. `analysis.json` - only for structured fields: `gaps`, `comparisons`,
    `research_proposal`.
-5. `evidence.json` - only to resolve a specific `[E...]` citation.
-6. `papers.json` - the largest file; read only when you must check original
+6. `evidence.json` - only to resolve a specific `[E...]` citation.
+7. `papers.json` - the largest file; read only when you must check original
    paper text.
 
 Do not read every JSON file.
@@ -67,6 +70,22 @@ Do not read every JSON file.
 - Approve or reject handoff items explicitly instead of silently implementing
   proposals.
 - Cite evidence IDs when you report findings back to the user.
+
+## Measuring adoption and closing the loop
+
+After implementing (or reviewing) a system based on a run, call
+`trawl_adoption_report` with `{run_dir, implementation_dir}`. It maps every
+proposal component to implementation evidence, marks it adopted/partial/
+rejected/unaddressed, scores influence (adopted=1, partial=0.5), and writes
+`adoption.json`/`adoption.md`. Use its `next_research_questions` as the
+instruction for a new `trawl_research_start` run instead of guessing what to
+research next.
+
+CLI equivalent:
+
+```powershell
+trawl adoption --run runs/topic --impl path/to/implementation
+```
 
 ## Configuration
 

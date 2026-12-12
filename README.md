@@ -76,7 +76,7 @@ agent host can start background research and act on the results:
 
 Tools: `trawl_research_start`, `trawl_research_status`, `trawl_research_result`,
 `trawl_research_cancel`, `trawl_handoff` (list/show/approve/reject/done),
-`trawl_inspect_run`, `trawl_scouts`, and `trawl_doctor`. Research runs in the
+`trawl_adoption_report`, `trawl_inspect_run`, `trawl_scouts`, and `trawl_doctor`. Research runs in the
 background and returns a `run_id`, so an agent polls status instead of blocking
 on a long call; progress events are included in each status snapshot.
 
@@ -101,6 +101,7 @@ trawl scouts
 Output goes to `runs/<timestamp>/` by default:
 
 - `paper.md` - comparative research report; not a paper-by-paper abstract summary.
+- `design_brief.md` - compact, decision-first proposal (components, choices, hypotheses, experiment plan) for an implementing agent.
 - `analysis.md` / `analysis.json` - paper-by-paper findings, cross-paper comparisons, and a source-grounded proposed system/algorithm with hypotheses and validation steps.
 - `papers.md` / `papers.json` - corpus manifest and extracted full text with page markers and access status.
 - `evidence.md` / `evidence.json` - cited claim passages; PDF-derived passages include page numbers.

@@ -82,17 +82,18 @@ func DefaultRunConfig(outputDir string) RunConfig {
 
 // RunResult is everything produced by a run.
 type RunResult struct {
-	Plan        records.ResearchPlan
-	Scout       *ScoutReport
-	Analysis    map[string]any
-	Decisions   []records.Decision
-	Paper       string
-	Brief       string
-	Problems    []string
-	Rounds      int
-	FollowUps   []string
-	HandoffPath string
-	Papers      []records.PaperDocument
+	Plan            records.ResearchPlan
+	Scout           *ScoutReport
+	Analysis        map[string]any
+	Decisions       []records.Decision
+	Paper           string
+	Brief           string
+	Problems        []string
+	Rounds          int
+	FollowUps       []string
+	HandoffPath     string
+	DesignBriefPath string
+	Papers          []records.PaperDocument
 }
 
 // Run executes the full pipeline: plan, scout, hydrate papers, analyze,
@@ -291,6 +292,10 @@ func Run(
 	if err := os.WriteFile(filepath.Join(config.OutputDir, "analysis.json"), analysisJSON, 0o644); err != nil {
 		return RunResult{}, err
 	}
+	designBriefPath := filepath.Join(config.OutputDir, "design_brief.md")
+	if err := os.WriteFile(designBriefPath, []byte(DesignBrief(analysis)), 0o644); err != nil {
+		return RunResult{}, err
+	}
 
 	handoffPath := ""
 	if config.Handoff {
@@ -323,17 +328,18 @@ func Run(
 	config.report(ProgressEvent{Stage: "done", Message: "Saved outputs to " + config.OutputDir})
 
 	return RunResult{
-		Plan:        plan,
-		Scout:       scout,
-		Analysis:    analysis,
-		Decisions:   decisions,
-		Paper:       paper,
-		Brief:       brief,
-		Problems:    problems,
-		Rounds:      rounds,
-		FollowUps:   followUps,
-		HandoffPath: handoffPath,
-		Papers:      papers,
+		Plan:            plan,
+		Scout:           scout,
+		Analysis:        analysis,
+		Decisions:       decisions,
+		Paper:           paper,
+		Brief:           brief,
+		Problems:        problems,
+		Rounds:          rounds,
+		FollowUps:       followUps,
+		HandoffPath:     handoffPath,
+		DesignBriefPath: designBriefPath,
+		Papers:          papers,
 	}, nil
 }
 
