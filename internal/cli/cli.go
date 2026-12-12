@@ -33,6 +33,10 @@ func New() *cobra.Command {
 		Version:       Version,
 		SilenceUsage:  true,
 		SilenceErrors: true, // main prints the error once
+		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+			// Load .env once for every command; real environment variables win.
+			return config.LoadDotEnv(".env")
+		},
 	}
 	root.AddCommand(newResearchCommand(), newDoctorCommand(), newInitCommand(),
 		newScoutsCommand(), newHandoffCommand(), newMCPCommand(), newAdoptionCommand())

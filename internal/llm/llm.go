@@ -53,7 +53,7 @@ type ResponsesClient struct {
 }
 
 // maxAttempts bounds retries for transient transport and server errors.
-const maxAttempts = 3
+const maxAttempts = 5
 
 // NewResponsesClient resolves the endpoint once. A base URL may be either the
 // API root (commonly ending in /v1) or the full /responses URL.

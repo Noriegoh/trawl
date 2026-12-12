@@ -154,6 +154,7 @@ preset  <  user config  <  project trawl.toml  <  --config file  <  --task file 
 - User config: `%APPDATA%\trawl\config.toml` (override with `TRAWL_USER_CONFIG`).
 - Env vars map to fields: `TRAWL_SOURCES`, `TRAWL_DEPTH`, `TRAWL_HANDOFF`, `TRAWL_AUDIENCE`, ... (lists are comma-separated).
 - Secrets are **never** in config files: model credentials come from `TRAWL_LLM_BASE_URL` / `TRAWL_LLM_API_KEY`.
+- The CLI also loads a `.env` file from the working directory when present (useful for local development). Real environment variables always win, and a missing `.env` is ignored. Keep `.env` out of version control; it is already in `.gitignore`.
 
 ```toml
 [research]
