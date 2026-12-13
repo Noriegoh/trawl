@@ -56,7 +56,8 @@ it to your PATH, and saves the model API URL and key to a user-scoped `.env`
 (`%APPDATA%\trawl\.env` on Windows, `$XDG_CONFIG_HOME/trawl/.env` elsewhere,
 override with `TRAWL_USER_CONFIG`). It also accepts the optional scout
 credentials (`TAVILY_API_KEY`, `GITHUB_TOKEN`, `S2_API_KEY`), keeping any
-saved value when you leave a prompt blank. Use flags for unattended installs:
+saved value when you leave a prompt blank, and offers install instructions
+when the optional `agent-browser` CLI is missing. Use flags for unattended installs:
 
 ```powershell
 trawl setup --path user --base-url https://api.subq.ai/v1/ --api-key $env:TRAWL_LLM_API_KEY

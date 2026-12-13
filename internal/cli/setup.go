@@ -150,6 +150,20 @@ func runSetup(cmd *cobra.Command, flags *setupFlags) error {
 		_ = os.Setenv("TRAWL_LLM_API_KEY", apiKey)
 	}
 
+	if path, err := setup.AgentBrowserPath(); err == nil {
+		fmt.Fprintf(out, "browser : agent-browser found at %s\n", path)
+	} else {
+		answer, ok := ask(in, out,
+			"agent-browser is not installed (optional, improves JS-heavy pages). "+
+				"Show install instructions? [y/N]: ", "n")
+		if ok && strings.EqualFold(answer, "y") {
+			fmt.Fprintln(out, "browser : run:")
+			for _, command := range setup.AgentBrowserInstallCommands() {
+				fmt.Fprintln(out, "          "+command)
+			}
+		}
+	}
+
 	fmt.Fprintln(out)
 	runDoctor(out)
 	return nil

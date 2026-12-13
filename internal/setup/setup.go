@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -70,6 +71,23 @@ func InstallBinary(binDir string) (string, bool, error) {
 		}
 	}
 	return target, true, nil
+}
+
+// AgentBrowserPath reports the optional agent-browser CLI, if installed.
+func AgentBrowserPath() (string, error) {
+	return exec.LookPath("agent-browser")
+}
+
+// AgentBrowserInstallCommands suggests how to install agent-browser with the
+// package manager available on this machine.
+func AgentBrowserInstallCommands() []string {
+	if _, err := exec.LookPath("npm"); err == nil {
+		return []string{"npm install -g agent-browser", "agent-browser install"}
+	}
+	if _, err := exec.LookPath("brew"); err == nil {
+		return []string{"brew install agent-browser", "agent-browser install"}
+	}
+	return []string{"See https://agent-browser.dev/installation"}
 }
 
 // EnvValues are the model and scout credentials saved by setup.
