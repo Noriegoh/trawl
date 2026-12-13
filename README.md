@@ -14,7 +14,7 @@ and citations with weak lexical overlap (a warning heuristic, not semantic proof
 
 ![trawl demo](media/trawl-demo.gif)
 
-A longer 16:9 advert is available at [media/trawl-advert.mp4](media/trawl-advert.mp4).
+A longer 16:9 advert with a soundtrack is available at [media/trawl-advert.mp4](media/trawl-advert.mp4).
 
 ## Pipeline
 

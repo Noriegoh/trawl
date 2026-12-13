@@ -40,6 +40,7 @@
     animation: drift 36s linear infinite;
   }
   @keyframes drift { from { background-position: 0 0, 0 0; } to { background-position: 56px 56px, 56px 56px; } }
+  body:not(.playing) .grid { animation-play-state: paused; }
   .vignette { position: absolute; inset: 0; background: radial-gradient(ellipse at center, transparent 45%, rgba(2, 5, 10, .55) 100%); }
 
   .stage {
@@ -96,7 +97,7 @@
   .pl-head { margin-bottom: 54px; }
   .eyebrow { font-family: var(--mono); font-size: 13px; letter-spacing: .34em; color: var(--muted); text-transform: uppercase; }
   .pl-track { position: relative; display: flex; gap: 8px; width: 1100px; justify-content: space-between; }
-  .pl-line { position: absolute; left: 84px; right: 84px; top: 31px; height: 2px; background: rgba(110,168,255,.14); border-radius: 2px; }
+  .pl-line { position: absolute; left: 80px; right: 80px; top: 31px; height: 2px; background: rgba(110,168,255,.14); border-radius: 2px; }
   .pl-fill { height: 100%; width: 0; border-radius: 2px; background: linear-gradient(90deg, var(--blue), var(--teal)); transition: width .7s cubic-bezier(.2,.7,.2,1); box-shadow: 0 0 14px rgba(79,227,193,.55); }
   .pl-node { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; width: 160px; }
   .pl-ic {
@@ -132,6 +133,18 @@
   .gate { margin-top: 30px; font-family: var(--mono); font-size: 14px; letter-spacing: .08em; color: var(--muted); opacity: 0; transform: translateY(8px); transition: all .6s ease; }
   .gate.in { opacity: 1; transform: none; }
   .gate b { color: var(--teal); font-weight: 500; }
+
+  /* ---------- setup ---------- */
+  .term.small { width: 860px; }
+  .term.small .term-body { font-size: 17px; padding: 26px 30px 30px; }
+  .checks { list-style: none; margin: 20px 0 0; padding: 0; font-size: 16.5px; }
+  .checks li {
+    display: flex; align-items: center; gap: 12px; padding: 7px 0; color: var(--muted);
+    opacity: 0; transform: translateX(-10px); transition: all .45s cubic-bezier(.2,.7,.2,1);
+  }
+  .checks li.in { opacity: 1; transform: none; }
+  .checks li::before { content: "\2713"; color: var(--teal); }
+  .checks li span { margin-left: auto; color: var(--ink); }
 
   /* ---------- outro ---------- */
   .outro-brand { display: flex; flex-direction: column; align-items: center; }
@@ -221,6 +234,24 @@
       <div class="gate" id="gate">writer &#8594; <b>evidence store only</b> &#8594; verifier strips unknown citations</div>
     </section>
 
+    <section class="scene" id="scene-setup">
+      <div class="term small">
+        <div class="term-bar">
+          <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
+          <span class="term-title">trawl &middot; setup</span>
+        </div>
+        <div class="term-body">
+          <div><span class="ps">PS C:\&gt;</span> <span class="cmd" id="setup-typed"></span><span class="caret"></span></div>
+          <ul class="checks" id="setup-checks">
+            <li>binary &#8594; %LOCALAPPDATA%\trawl\bin <span>on PATH</span></li>
+            <li>credentials &#8594; %APPDATA%\trawl\.env <span>saved</span></li>
+            <li>agent skill &#8594; ~/.copilot/skills/trawl <span>installed</span></li>
+            <li>scouts &#8594; web &middot; arxiv &middot; github &middot; S2 <span>ready</span></li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
     <section class="scene" id="scene-outro">
       <div class="outro-brand" id="outro-brand">
         <svg class="outro-mark" width="64" height="64" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
@@ -235,12 +266,14 @@
     </section>
   </main>
 
+<script src="timeline.js"></script>
 <script>
   const $ = s => document.querySelector(s);
   const $$ = s => [...document.querySelectorAll(s)];
   const compact = new URLSearchParams(location.search).get('gif') === '1';
+  const tl = TIMELINE.build(compact);
+  const k = compact ? TIMELINE.COMPACT : 1;
   const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const k = compact ? 0.55 : 1;
 
   function fit() {
     const s = Math.min(innerWidth / 1280, innerHeight / 720);
@@ -253,59 +286,86 @@
     $$('.scene').forEach(s => s.classList.toggle('active', s.id === id));
   }
 
+  // Keep every chapter exactly as long as its timeline slot so the
+  // soundtrack, computed from the same timeline, stays in sync.
+  async function chapter(id, fn) {
+    const s = tl.byId[id];
+    if (!s) return;
+    const t0 = performance.now();
+    await fn(s);
+    const left = s.dur * 1000 - (performance.now() - t0);
+    if (left > 0) await sleep(left);
+  }
+
   async function intro() {
     show('scene-intro');
     $('#brand').classList.remove('in');
     await sleep(120);
     $('#brand').classList.add('in');
-    await sleep((compact ? 2200 : 4300));
   }
 
-  async function terminal() {
+  async function terminal(s) {
     show('scene-terminal');
     const typed = $('#typed');
     typed.textContent = '';
     $('#term-note').classList.remove('show');
-    await sleep(400);
-    const cmd = 'trawl research "rope scaling in long-context attention"';
-    for (const ch of cmd) {
+    await sleep(s.type.start * 1000 * k);
+    for (const ch of s.type.text) {
       typed.textContent += ch;
-      await sleep((compact ? 16 : 32) + (ch === ' ' ? 40 : 0));
+      await sleep((s.type.charMs + (ch === ' ' ? s.type.spaceExtraMs : 0)) * k);
     }
-    await sleep(380);
+    await sleep(380 * k);
     $('#term-note').classList.add('show');
-    await sleep(compact ? 900 : 1700);
   }
 
-  async function pipeline() {
+  async function pipeline(s) {
     show('scene-pipeline');
     const nodes = $$('.pl-node');
     nodes.forEach(n => n.classList.remove('active', 'done'));
     $('#pl-fill').style.width = '0%';
-    await sleep(380);
+    await sleep(s.nodeStart * 1000 * k);
     for (let i = 0; i < nodes.length; i++) {
       nodes[i].classList.add('active');
-      await sleep(compact ? 420 : 780);
+      await sleep(780 * k);
       nodes[i].classList.add('done');
-      $('#pl-fill').style.width = ((i + 1) / nodes.length * 100) + '%';
-      await sleep(compact ? 140 : 240);
+      $('#pl-fill').style.width = (i / (nodes.length - 1) * 100) + '%';
+      await sleep(s.nodeStep * 1000 * k - 780 * k);
     }
-    await sleep(compact ? 350 : 900);
   }
 
-  async function artifacts() {
+  async function artifacts(s) {
     show('scene-artifacts');
     const rows = $$('.file');
     rows.forEach(r => r.classList.remove('in'));
     $('#gate').classList.remove('in');
-    await sleep(260);
+    const t0 = performance.now();
+    await sleep(s.fileStart * 1000 * k);
     for (const r of rows) {
       r.classList.add('in');
-      await sleep(compact ? 130 : 300);
+      await sleep(s.fileStep * 1000 * k);
     }
-    await sleep(180);
+    const wait = s.gate * 1000 * k - (performance.now() - t0);
+    if (wait > 0) await sleep(wait);
     $('#gate').classList.add('in');
-    await sleep(compact ? 900 : 1700);
+  }
+
+  async function setup(s) {
+    const t0 = performance.now();
+    show('scene-setup');
+    const typed = $('#setup-typed');
+    typed.textContent = '';
+    const checks = $$('#setup-checks li');
+    checks.forEach(c => c.classList.remove('in'));
+    await sleep(s.type.start * 1000 * k);
+    for (const ch of s.type.text) {
+      typed.textContent += ch;
+      await sleep((s.type.charMs + (ch === ' ' ? s.type.spaceExtraMs : 0)) * k);
+    }
+    for (let i = 0; i < checks.length; i++) {
+      const wait = s.checks[i] * 1000 * k - (performance.now() - t0);
+      if (wait > 0) await sleep(wait);
+      checks[i].classList.add('in');
+    }
   }
 
   async function outro() {
@@ -313,15 +373,13 @@
     $('#outro-brand').classList.remove('in');
     await sleep(140);
     $('#outro-brand').classList.add('in');
-    await sleep(compact ? 2000 : 3000);
   }
 
+  const chapters = { intro, terminal, pipeline, artifacts, setup, outro };
+
   async function run() {
-    await intro();
-    await terminal();
-    await pipeline();
-    await artifacts();
-    await outro();
+    document.body.classList.add('playing');
+    for (const s of tl.scenes) await chapter(s.id, chapters[s.id]);
     window.__advertDone = true;
   }
 
