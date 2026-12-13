@@ -2,7 +2,7 @@
 
 Made for the #BuiltWithSavant contextmaxxing contest
 
-Trawl is an grounded AI research agent. You give it an instruction; it scouts the
+Trawl is a grounded AI research agent. You give it an instruction; it scouts the
 internet, Wikipedia, arXiv, Semantic Scholar, GitHub and local PDFs,
 fetches accessible full-text papers, analyzes them comparatively with a
 long-context model like SubQ Savant, and writes a **research report** plus an
@@ -31,6 +31,43 @@ flowchart LR
     F --> J[Handoff<br/>handoff.json · handoff.md]
     E -.gaps.-> B
 ```
+
+## Long-context research with SubQ Savant
+
+Research quality is mostly a context problem: the hard part is holding many
+sources in view at once and reasoning across them. trawl is built for a
+long-context model like SubQ Savant (`subq-savant-latest`, called through the
+OpenAI-compatible Responses API) and spends that context deliberately.
+
+Every analysis round sends the model the **entire evidence store and every
+available paper at once** - not a top-k retrieval slice, and not one summary
+per paper. By default that is up to 8 papers (`--max-papers`), each up to
+120,000 extracted characters, with PDF page markers preserved and every record
+labeled `full_text`, `truncated` or `abstract_only`. Nothing is silently
+dropped, and an abstract is never presented as a full-text read.
+
+Compared with a lower-context pipeline that has to chunk, embed, retrieve and
+re-summarize, this buys:
+
+- **Cross-paper reasoning in one pass.** The analyst can compare mechanisms
+  directly, spot where two papers share an assumption, notice when their
+  results are not comparable, and surface contradictions instead of averaging
+  them away across separate summaries.
+- **No telephone game.** A retrieval pipeline summarizes chunks, then
+  summarizes the summaries; every hop loses detail and can drift from the
+  source. trawl's analyst reads the source text itself.
+- **Grounded synthesis.** Because the corpus and the evidence IDs are in view
+  together, a proposed component can name the paper and page that motivated
+  it, and the verifier checks those citations against the same store.
+- **Compounding rounds.** With `-d/--depth N`, the analyst's gaps and
+  contradictions become new sub-questions; the next round scouts them, merges
+  the evidence, and re-analyzes the expanded corpus. The store only grows, so
+  later rounds reason over everything earlier rounds found.
+
+A smaller-context model can still write a plausible report, but it has to
+decide what to forget before it knows what matters. trawl defers that decision
+to the end: the writer may only use what the evidence store contains, and the
+verifier audits the citations.
 
 ## Install
 
