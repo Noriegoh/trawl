@@ -1,9 +1,11 @@
 # trawl (Experimental)
 
-A grounded AI research agent. You give it an instruction; it scouts the
+Made for the #BuiltWithSavant contextmaxxing contest
+
+Trawl is an grounded AI research agent. You give it an instruction; it scouts the
 internet, Wikipedia, arXiv, Semantic Scholar, GitHub and local PDFs,
 fetches accessible full-text papers, analyzes them comparatively with a
-long-context model e.g SubQ Savant, and writes a **research report** plus an
+long-context model like SubQ Savant, and writes a **research report** plus an
 **implementation brief** with page-grounded evidence.
 
 The point is anti-slop: the writer can only use what the evidence store
@@ -28,13 +30,12 @@ flowchart LR
 
 ## Install
 
-Requires Go 1.25+. Prebuilt binaries for Windows, Linux and macOS
+Prebuilt binaries for Windows, Linux and macOS
 (amd64 and arm64) are attached to each
 [GitHub release](https://github.com/Noriegoh/trawl/releases); unzip and put
 `trawl` on your `PATH`.
 
-Alternatively install or build from source (a single self-contained binary,
-with no Python or local runtime setup):
+Alternatively install or build from source (Requires Go 1.25+.)
 
 ```powershell
 go install github.com/Noriegoh/trawl/cmd/trawl@latest
@@ -301,6 +302,8 @@ legitimately use different vocabulary.
 Optional keys: `TAVILY_API_KEY` (better web search; the web scout falls back to keyless DuckDuckGo), `GITHUB_TOKEN` (higher GitHub rate limit), `S2_API_KEY` (higher Semantic Scholar rate limit).
 
 `GITHUB_TOKEN` is only used to raise rate limits for **public** GitHub search; trawl never accesses private repositories. A token with no scopes (or public read only) is sufficient, so don't grant private-repo permissions.
+
+The web scout needs no key: it searches with DuckDuckGo's HTML endpoint and uses Tavily when `TAVILY_API_KEY` is set. If [`agent-browser`](https://github.com/vercel-labs/agent-browser) is installed and on PATH, trawl also uses it to read pages that plain HTTP cannot (JavaScript-heavy or bot-blocked); it is never bundled.
 
 ## Tests
 

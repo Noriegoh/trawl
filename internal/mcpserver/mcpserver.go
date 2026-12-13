@@ -505,7 +505,7 @@ func scoutsReport() string {
 		{"name": "wikipedia", "key": "none"},
 		{"name": "semantic_scholar", "key": "none (rate limited; S2_API_KEY recommended)"},
 		{"name": "github", "key": "none (rate limited; GITHUB_TOKEN recommended)"},
-		{"name": "web", "key": "none (keyless search; TAVILY_API_KEY improves results)"},
+		{"name": "web", "key": "none (keyless search; TAVILY_API_KEY improves results, agent-browser optional)"},
 		{"name": "pdf", "key": "none (local or open-access PDFs)"},
 	}})
 }

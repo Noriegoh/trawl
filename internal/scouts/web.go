@@ -55,12 +55,8 @@ func WebScout(question string, ctx *Context) ([]*records.Evidence, error) {
 		if len(out) >= ctx.MaxPerSource {
 			break
 		}
-		page, err := HTTPGet(result.URL, RequestOptions{UserAgent: BrowserUA})
-		if err != nil {
-			continue
-		}
-		text := StripHTML(string(page))
-		if !IsRelevant(result.Title+" "+text, anchor) {
+		text := pageText(result.URL)
+		if text == "" || !IsRelevant(result.Title+" "+text, anchor) {
 			continue
 		}
 		source := records.NewSource(result.URL, result.Title, "web")
@@ -73,6 +69,25 @@ func WebScout(question string, ctx *Context) ([]*records.Evidence, error) {
 		}
 	}
 	return out, nil
+}
+
+// minHTTPTextChars: below this, a page is probably a JS shell or a block page.
+const minHTTPTextChars = 200
+
+// pageText fetches a page over HTTP and falls back to the optional
+// agent-browser CLI when the response fails or carries too little text.
+func pageText(rawURL string) string {
+	text := ""
+	if page, err := HTTPGet(rawURL, RequestOptions{UserAgent: BrowserUA}); err == nil {
+		text = StripHTML(string(page))
+	}
+	if len(text) >= minHTTPTextChars {
+		return text
+	}
+	if browserText, ok := agentBrowserRead(rawURL); ok {
+		return browserText
+	}
+	return text
 }
 
 func tavily(query, apiKey string, maxResults int) ([]webResult, error) {

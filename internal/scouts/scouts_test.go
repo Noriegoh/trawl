@@ -1,6 +1,8 @@
 package scouts
 
 import (
+	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -353,5 +355,59 @@ func TestDuckDuckGoParsesUnwrapsAndLimitsResults(t *testing.T) {
 	}
 	if results[1].URL != "https://direct.example/x" {
 		t.Fatalf("unexpected second result: %#v", results[1])
+	}
+}
+
+func TestPageTextPrefersHTTPWhenEnoughText(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, "<html><body><p>"+strings.Repeat("useful evidence text ", 30)+"</p></body></html>")
+	}))
+	defer server.Close()
+	oldLook, oldRun := lookPath, runAgentBrowser
+	lookPath = func(string) (string, error) { return "agent-browser", nil }
+	runAgentBrowser = func(context.Context, string, ...string) ([]byte, error) {
+		t.Fatal("agent-browser should not be used when HTTP returns text")
+		return nil, nil
+	}
+	defer func() { lookPath, runAgentBrowser = oldLook, oldRun }()
+
+	if got := pageText(server.URL); !strings.Contains(got, "useful evidence text") {
+		t.Fatalf("unexpected page text: %q", got)
+	}
+}
+
+func TestPageTextFallsBackToAgentBrowser(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "blocked", http.StatusForbidden)
+	}))
+	defer server.Close()
+	oldLook, oldRun := lookPath, runAgentBrowser
+	lookPath = func(string) (string, error) { return "agent-browser", nil }
+	var args []string
+	runAgentBrowser = func(_ context.Context, _ string, got ...string) ([]byte, error) {
+		args = got
+		return []byte("rendered page text"), nil
+	}
+	defer func() { lookPath, runAgentBrowser = oldLook, oldRun }()
+
+	if got := pageText(server.URL); got != "rendered page text" {
+		t.Fatalf("unexpected fallback text: %q", got)
+	}
+	if len(args) != 2 || args[0] != "read" || args[1] != server.URL {
+		t.Fatalf("unexpected agent-browser args: %#v", args)
+	}
+}
+
+func TestPageTextWithoutAgentBrowserKeepsHTTPText(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, "<html><body>short</body></html>")
+	}))
+	defer server.Close()
+	oldLook := lookPath
+	lookPath = func(string) (string, error) { return "", errors.New("not found") }
+	defer func() { lookPath = oldLook }()
+
+	if got := pageText(server.URL); got != "short" {
+		t.Fatalf("unexpected text: %q", got)
 	}
 }
