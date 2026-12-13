@@ -1,6 +1,5 @@
-// Web search requires a key: search engines block unauthenticated
-// programmatic access. TAVILY_API_KEY enables this scout; arXiv, Wikipedia,
-// Semantic Scholar, and GitHub need no key.
+// Web search works without a key through DuckDuckGo's HTML endpoint.
+// TAVILY_API_KEY is optional and gives higher-quality, less throttled results.
 package scouts
 
 import (
@@ -9,6 +8,7 @@ import (
 	"errors"
 	"html"
 	"net/http"
+	"net/url"
 	"os"
 	"regexp"
 	"strings"
@@ -17,20 +17,20 @@ import (
 	"github.com/Noriegoh/trawl/internal/records"
 )
 
-// tavilyURL is a variable so tests can point it at a local server.
-var tavilyURL = "https://api.tavily.com/search"
+// These are variables so tests can point them at a local server.
+var (
+	tavilyURL     = "https://api.tavily.com/search"
+	duckDuckGoURL = "https://html.duckduckgo.com/html/"
+)
 
-type tavilyResult struct {
+type webResult struct {
 	URL   string
 	Title string
 }
 
-// WebScout searches the web with Tavily and extracts relevant page sentences.
+// WebScout searches the web (Tavily when keyed, DuckDuckGo otherwise) and
+// extracts relevant page sentences.
 func WebScout(question string, ctx *Context) ([]*records.Evidence, error) {
-	apiKey := os.Getenv("TAVILY_API_KEY")
-	if apiKey == "" {
-		return nil, errors.New("web scout needs TAVILY_API_KEY (arxiv/wikipedia need no key)")
-	}
 	terms := Keywords(question)
 	anchor := ctx.Anchor
 	if len(anchor) == 0 {
@@ -40,7 +40,13 @@ func WebScout(question string, ctx *Context) ([]*records.Evidence, error) {
 	if query == "" {
 		query = question
 	}
-	results, err := tavily(query, apiKey, ctx.MaxPerSource)
+	var results []webResult
+	var err error
+	if apiKey := strings.TrimSpace(os.Getenv("TAVILY_API_KEY")); apiKey != "" {
+		results, err = tavily(query, apiKey, ctx.MaxPerSource)
+	} else {
+		results, err = duckDuckGo(query, ctx.MaxPerSource)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -69,7 +75,7 @@ func WebScout(question string, ctx *Context) ([]*records.Evidence, error) {
 	return out, nil
 }
 
-func tavily(query, apiKey string, maxResults int) ([]tavilyResult, error) {
+func tavily(query, apiKey string, maxResults int) ([]webResult, error) {
 	payload, err := json.Marshal(map[string]any{
 		"api_key": apiKey, "query": query, "max_results": maxResults,
 	})
@@ -99,15 +105,70 @@ func tavily(query, apiKey string, maxResults int) ([]tavilyResult, error) {
 	if err := json.NewDecoder(resp.Body).Decode(&data); err != nil {
 		return nil, err
 	}
-	out := make([]tavilyResult, 0, len(data.Results))
+	out := make([]webResult, 0, len(data.Results))
 	for _, result := range data.Results {
 		title := result.Title
 		if title == "" {
 			title = result.URL
 		}
-		out = append(out, tavilyResult{URL: result.URL, Title: title})
+		out = append(out, webResult{URL: result.URL, Title: title})
 	}
 	return out, nil
+}
+
+var duckResultRE = regexp.MustCompile(
+	`(?s)<a[^>]*class="[^"]*\bresult__a\b[^"]*"[^>]*href="([^"]+)"[^>]*>(.*?)</a>`,
+)
+
+// duckDuckGo performs keyless web search via DuckDuckGo's HTML endpoint.
+func duckDuckGo(query string, maxResults int) ([]webResult, error) {
+	target := duckDuckGoURL + "?q=" + url.QueryEscape(query)
+	page, err := HTTPGet(target, RequestOptions{UserAgent: BrowserUA})
+	if err != nil {
+		return nil, err
+	}
+	out := []webResult{}
+	seen := map[string]bool{}
+	for _, match := range duckResultRE.FindAllStringSubmatch(string(page), -1) {
+		link := duckLink(html.UnescapeString(match[1]))
+		if link == "" || seen[link] {
+			continue
+		}
+		seen[link] = true
+		title := strings.TrimSpace(StripHTML(match[2]))
+		if title == "" {
+			title = link
+		}
+		out = append(out, webResult{URL: link, Title: title})
+		if len(out) >= maxResults {
+			break
+		}
+	}
+	if len(out) == 0 {
+		return nil, errors.New(
+			"web search returned no results; DuckDuckGo may be rate limiting " +
+				"(set TAVILY_API_KEY for a keyed search)",
+		)
+	}
+	return out, nil
+}
+
+// duckLink unwraps DuckDuckGo redirect links and rejects non-HTTP targets.
+func duckLink(href string) string {
+	if strings.HasPrefix(href, "//") {
+		href = "https:" + href
+	}
+	parsed, err := url.Parse(href)
+	if err != nil {
+		return ""
+	}
+	if strings.Contains(parsed.Host, "duckduckgo.com") {
+		return parsed.Query().Get("uddg")
+	}
+	if parsed.Scheme != "http" && parsed.Scheme != "https" {
+		return ""
+	}
+	return href
 }
 
 var (

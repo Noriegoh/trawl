@@ -13,7 +13,9 @@ import (
 func TestWriteEnvFileRoundTrips(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "nested", ".env")
 	key := "sk-\"weird\\key\nsecond line"
-	if err := WriteEnvFile(path, "https://example.test/v1", key); err != nil {
+	if err := WriteEnvFile(path, EnvValues{
+		BaseURL: "https://example.test/v1", APIKey: key, TavilyKey: "tvly-test",
+	}); err != nil {
 		t.Fatal(err)
 	}
 	values, err := config.ReadDotEnv(path)
@@ -25,6 +27,12 @@ func TestWriteEnvFileRoundTrips(t *testing.T) {
 	}
 	if values["TRAWL_LLM_API_KEY"] != key {
 		t.Fatalf("API key did not round-trip: %q", values["TRAWL_LLM_API_KEY"])
+	}
+	if values["TAVILY_API_KEY"] != "tvly-test" {
+		t.Fatalf("optional key was not saved: %q", values["TAVILY_API_KEY"])
+	}
+	if _, ok := values["GITHUB_TOKEN"]; ok {
+		t.Fatal("empty optional keys should be omitted")
 	}
 	if runtime.GOOS != "windows" {
 		info, err := os.Stat(path)

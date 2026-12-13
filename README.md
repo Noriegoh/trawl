@@ -53,7 +53,9 @@ trawl setup
 (`%LOCALAPPDATA%\trawl\bin` on Windows, `~/.local/bin` elsewhere), offers to add
 it to your PATH, and saves the model API URL and key to a user-scoped `.env`
 (`%APPDATA%\trawl\.env` on Windows, `$XDG_CONFIG_HOME/trawl/.env` elsewhere,
-override with `TRAWL_USER_CONFIG`). Use flags for unattended installs:
+override with `TRAWL_USER_CONFIG`). It also accepts the optional scout
+credentials (`TAVILY_API_KEY`, `GITHUB_TOKEN`, `S2_API_KEY`), keeping any
+saved value when you leave a prompt blank. Use flags for unattended installs:
 
 ```powershell
 trawl setup --path user --base-url https://api.subq.ai/v1/ --api-key $env:TRAWL_LLM_API_KEY
@@ -296,7 +298,9 @@ question. The final report also flags citations with little lexical overlap
 with their cited evidence; review these warnings because paraphrases can
 legitimately use different vocabulary.
 
-Optional keys: `TAVILY_API_KEY` (enables the web scout), `GITHUB_TOKEN` (higher GitHub rate limit), `S2_API_KEY` (higher Semantic Scholar rate limit).
+Optional keys: `TAVILY_API_KEY` (better web search; the web scout falls back to keyless DuckDuckGo), `GITHUB_TOKEN` (higher GitHub rate limit), `S2_API_KEY` (higher Semantic Scholar rate limit).
+
+`GITHUB_TOKEN` is only used to raise rate limits for **public** GitHub search; trawl never accesses private repositories. A token with no scopes (or public read only) is sufficient, so don't grant private-repo permissions.
 
 ## Tests
 

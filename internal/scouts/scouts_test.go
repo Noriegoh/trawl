@@ -326,3 +326,32 @@ func TestShortHashIsDeterministic(t *testing.T) {
 		t.Fatalf("unexpected hash length: %q", shortHash("same"))
 	}
 }
+
+func TestDuckDuckGoParsesUnwrapsAndLimitsResults(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.URL.Query().Get("q"); got != "rope scaling" {
+			t.Errorf("unexpected query: %q", got)
+		}
+		io.WriteString(w, `<a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fpaper&amp;rut=abc">Example <b>Paper</b></a>
+<a class="result__a" href="https://direct.example/x">Direct</a>
+<a class="result__a" href="https://direct.example/x">Duplicate</a>`)
+	}))
+	defer server.Close()
+	old := duckDuckGoURL
+	duckDuckGoURL = server.URL + "/html/"
+	defer func() { duckDuckGoURL = old }()
+
+	results, err := duckDuckGo("rope scaling", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != 2 {
+		t.Fatalf("expected 2 unique results, got %#v", results)
+	}
+	if results[0].URL != "https://example.com/paper" || results[0].Title != "Example Paper" {
+		t.Fatalf("unexpected first result: %#v", results[0])
+	}
+	if results[1].URL != "https://direct.example/x" {
+		t.Fatalf("unexpected second result: %#v", results[1])
+	}
+}

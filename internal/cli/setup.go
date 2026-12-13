@@ -14,11 +14,14 @@ import (
 )
 
 type setupFlags struct {
-	binDir  string
-	path    string
-	baseURL string
-	apiKey  string
-	noCopy  bool
+	binDir      string
+	path        string
+	baseURL     string
+	apiKey      string
+	tavilyKey   string
+	githubToken string
+	s2Key       string
+	noCopy      bool
 }
 
 func newSetupCommand() *cobra.Command {
@@ -42,6 +45,12 @@ func newSetupCommand() *cobra.Command {
 		"Model API base URL to save in the user .env.")
 	cmd.Flags().StringVar(&flags.apiKey, "api-key", "",
 		"Model API key to save in the user .env.")
+	cmd.Flags().StringVar(&flags.tavilyKey, "tavily-key", "",
+		"Optional Tavily key for the web scout.")
+	cmd.Flags().StringVar(&flags.githubToken, "github-token", "",
+		"Optional GitHub token for higher rate limits.")
+	cmd.Flags().StringVar(&flags.s2Key, "s2-key", "",
+		"Optional Semantic Scholar API key.")
 	cmd.Flags().BoolVar(&flags.noCopy, "no-copy", false,
 		"Do not copy the binary to the install directory.")
 	return cmd
@@ -113,22 +122,27 @@ func runSetup(cmd *cobra.Command, flags *setupFlags) error {
 	apiKey := firstNonEmpty(flags.apiKey, os.Getenv("TRAWL_LLM_API_KEY"),
 		existing["TRAWL_LLM_API_KEY"])
 
+	tavilyKey := firstNonEmpty(flags.tavilyKey, os.Getenv("TAVILY_API_KEY"), existing["TAVILY_API_KEY"])
+	githubToken := firstNonEmpty(flags.githubToken, os.Getenv("GITHUB_TOKEN"), existing["GITHUB_TOKEN"])
+	s2Key := firstNonEmpty(flags.s2Key, os.Getenv("S2_API_KEY"), existing["S2_API_KEY"])
+
 	if flags.baseURL == "" {
 		baseURL, _ = ask(in, out, fmt.Sprintf("Model API base URL [%s]: ", baseURL), baseURL)
 	}
-	if flags.apiKey == "" {
-		prompt := "Model API key: "
-		if apiKey != "" {
-			prompt = "Model API key (leave blank to keep the saved key): "
-		}
-		answer, _ := ask(in, out, prompt, "")
-		if answer != "" {
-			apiKey = answer
-		}
-	}
+	apiKey = promptSecret(in, out, flags.apiKey, "Model API key", apiKey)
+	tavilyKey = promptSecret(in, out, flags.tavilyKey, "Tavily API key (web scout, optional)", tavilyKey)
+	githubToken = promptSecret(in, out, flags.githubToken, "GitHub token (optional)", githubToken)
+	s2Key = promptSecret(in, out, flags.s2Key, "Semantic Scholar API key (optional)", s2Key)
+
 	if apiKey == "" {
-		fmt.Fprintln(out, "credentials: no API key given; nothing written")
-	} else if err := setup.WriteEnvFile(envPath, baseURL, apiKey); err != nil {
+		fmt.Fprintln(out, "credentials: no model API key given; nothing written")
+	} else if err := setup.WriteEnvFile(envPath, setup.EnvValues{
+		BaseURL:         baseURL,
+		APIKey:          apiKey,
+		TavilyKey:       tavilyKey,
+		GitHubToken:     githubToken,
+		SemanticScholar: s2Key,
+	}); err != nil {
 		return err
 	} else {
 		fmt.Fprintf(out, "credentials: saved to %s\n", envPath)
@@ -139,6 +153,23 @@ func runSetup(cmd *cobra.Command, flags *setupFlags) error {
 	fmt.Fprintln(out)
 	runDoctor(out)
 	return nil
+}
+
+// promptSecret asks for an optional secret. A blank answer keeps current, and
+// an explicit flag value skips the prompt.
+func promptSecret(in *bufio.Reader, out io.Writer, flagValue, label, current string) string {
+	if flagValue != "" {
+		return flagValue
+	}
+	prompt := label + ": "
+	if current != "" {
+		prompt = label + " (leave blank to keep the saved value): "
+	}
+	answer, _ := ask(in, out, prompt, "")
+	if answer != "" {
+		return answer
+	}
+	return current
 }
 
 // ask prints prompt and reads one line. ok is false on end of input.

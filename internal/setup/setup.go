@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"github.com/Noriegoh/trawl/internal/config"
 )
@@ -71,16 +72,43 @@ func InstallBinary(binDir string) (string, bool, error) {
 	return target, true, nil
 }
 
-// WriteEnvFile stores model credentials with owner-only permissions.
-func WriteEnvFile(path, baseURL, apiKey string) error {
+// EnvValues are the model and scout credentials saved by setup.
+type EnvValues struct {
+	BaseURL         string
+	APIKey          string
+	TavilyKey       string
+	GitHubToken     string
+	SemanticScholar string
+}
+
+// WriteEnvFile stores credentials with owner-only permissions. Optional keys
+// are omitted when empty.
+func WriteEnvFile(path string, values EnvValues) error {
 	if path == "" {
 		return fmt.Errorf("no user config directory is available")
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	content := "# trawl model credentials (written by `trawl setup`)\n" +
-		"TRAWL_LLM_BASE_URL=" + config.QuoteDotEnvValue(baseURL) + "\n" +
-		"TRAWL_LLM_API_KEY=" + config.QuoteDotEnvValue(apiKey) + "\n"
-	return os.WriteFile(path, []byte(content), 0o600)
+	lines := []string{
+		"# trawl credentials (written by `trawl setup`)",
+		"TRAWL_LLM_BASE_URL=" + config.QuoteDotEnvValue(values.BaseURL),
+		"TRAWL_LLM_API_KEY=" + config.QuoteDotEnvValue(values.APIKey),
+	}
+	optional := []struct {
+		name    string
+		value   string
+		comment string
+	}{
+		{"TAVILY_API_KEY", values.TavilyKey, "# optional: better web search (keyless fallback exists)"},
+		{"GITHUB_TOKEN", values.GitHubToken, "# optional: higher GitHub rate limits"},
+		{"S2_API_KEY", values.SemanticScholar, "# optional: higher Semantic Scholar rate limits"},
+	}
+	for _, entry := range optional {
+		if entry.value == "" {
+			continue
+		}
+		lines = append(lines, entry.comment, entry.name+"="+config.QuoteDotEnvValue(entry.value))
+	}
+	return os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600)
 }

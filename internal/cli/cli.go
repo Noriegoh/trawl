@@ -593,7 +593,7 @@ func newScoutsCommand() *cobra.Command {
 			fmt.Println("wikipedia        - no key")
 			fmt.Println("semantic_scholar - no key (rate limited; S2_API_KEY recommended)")
 			fmt.Println("github           - no key (rate limited; GITHUB_TOKEN recommended)")
-			fmt.Println("web              - requires TAVILY_API_KEY (no keyless fallback)")
+			fmt.Println("web              - no key (DuckDuckGo HTML); TAVILY_API_KEY improves results")
 			fmt.Println("pdf              - local/open-access PDF full text; pure-Go extraction")
 		},
 	}
