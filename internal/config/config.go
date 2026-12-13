@@ -1,9 +1,9 @@
 // Package config provides layered configuration for research runs.
 //
-// Precedence (highest wins): CLI flags > environment > --config file >
-// project trawl.toml > user config > presets > built-in defaults. Secrets are
-// never stored in config files; model credentials come from environment
-// variables only.
+// Precedence (highest wins): CLI flags > --config file > task file > project
+// trawl.toml > user config > presets > built-in defaults. Secrets are never
+// stored in config files; model credentials come from environment variables
+// only.
 package config
 
 import (
@@ -70,24 +70,6 @@ var Presets = map[string]map[string]any{
 	"deep":   {"depth": 4, "max_per_source": 6, "max_sources": 400, "max_pages": 15, "max_papers": 12},
 }
 
-var envMap = map[string]string{
-	"TRAWL_SOURCES":         "sources",
-	"TRAWL_DEPTH":           "depth",
-	"TRAWL_MAX_PER_SOURCE":  "max_per_source",
-	"TRAWL_OUTPUT":          "output",
-	"TRAWL_MODEL":           "model",
-	"TRAWL_HANDOFF":         "handoff",
-	"TRAWL_MAX_SOURCES":     "max_sources",
-	"TRAWL_RECENCY_YEARS":   "recency_years",
-	"TRAWL_ALLOWED_DOMAINS": "allowed_domains",
-	"TRAWL_EXCLUDE_DOMAINS": "exclude_domains",
-	"TRAWL_MUST_INCLUDE":    "must_include",
-	"TRAWL_AUDIENCE":        "audience",
-	"TRAWL_MAX_PAGES":       "max_pages",
-	"TRAWL_MAX_PAPERS":      "max_papers",
-	"TRAWL_BACKEND":         "backend",
-}
-
 // LoadOptions are the per-invocation inputs to layered loading.
 type LoadOptions struct {
 	CLI        map[string]any
@@ -144,7 +126,6 @@ func Load(opts LoadOptions) (Settings, error) {
 	if taskConfig, ok := task["config"].(map[string]any); ok {
 		layers = append(layers, taskConfig)
 	}
-	layers = append(layers, envLayer())
 	if opts.CLI != nil {
 		present := map[string]any{}
 		for key, value := range opts.CLI {
@@ -259,7 +240,7 @@ exclude_domains = []
 must_include = []
 
 [output]
-dir = "runs"
+# dir = "runs"   # optional output base; unset writes runs/<timestamp>
 handoff = true
 audience = "engineer"
 max_pages = 6
@@ -444,45 +425,6 @@ func flatten(data map[string]any) map[string]any {
 		}
 	}
 	return out
-}
-
-func envLayer() map[string]any {
-	out := map[string]any{}
-	for envName, key := range envMap {
-		raw := os.Getenv(envName)
-		if raw == "" {
-			continue
-		}
-		out[key] = coerce(key, raw)
-	}
-	return out
-}
-
-func coerce(key, raw string) any {
-	switch {
-	case key == "sources" || strings.HasSuffix(key, "_domains") || key == "must_include":
-		parts := []string{}
-		for _, part := range strings.Split(raw, ",") {
-			if trimmed := strings.TrimSpace(part); trimmed != "" {
-				parts = append(parts, trimmed)
-			}
-		}
-		return parts
-	case key == "handoff":
-		switch strings.ToLower(strings.TrimSpace(raw)) {
-		case "1", "true", "yes", "on":
-			return true
-		}
-		return false
-	case key == "depth" || key == "max_per_source" || key == "max_sources" ||
-		key == "recency_years" || key == "max_pages" || key == "max_papers":
-		if value, err := strconv.Atoi(strings.TrimSpace(raw)); err == nil {
-			return value
-		}
-		return raw
-	default:
-		return raw
-	}
 }
 
 func fieldNames() map[string]bool {

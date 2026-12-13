@@ -275,6 +275,9 @@ func runResearch(cmd *cobra.Command, args []string, flags *researchFlags) error 
 	if out == "" {
 		out = trawl.DefaultRunDir()
 	}
+	if !flags.resume {
+		out = trawl.UniqueRunDir(out)
+	}
 	runConfig := trawl.RunConfig{
 		OutputDir:      out,
 		Sources:        settings.Sources,

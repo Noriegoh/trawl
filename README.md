@@ -90,7 +90,9 @@ on a long call; progress events are included in each status snapshot.
 `trawl_research_start` accepts the same run settings as the CLI and config
 files (sources, local PDFs, depth/preset, per-source and source budgets,
 recency, domain filters, audience, page/paper limits, model/backend, handoff),
-plus optional `task_file` and `config_file` inputs.
+plus optional `task_file` and `config_file` inputs. Agent-coordinated runs
+default to a temp directory (reported back as `output_dir`) instead of the
+workspace; pass `output` when a human should keep the artifacts.
 
 A ready-to-use agent skill lives at [skills/trawl/SKILL.md](skills/trawl/SKILL.md):
 it explains when to call trawl and which output files to read (and which to
@@ -110,7 +112,10 @@ trawl doctor
 trawl scouts
 ```
 
-Output goes to `runs/<timestamp>/` by default:
+Output goes to `runs/<timestamp>/` by default. A new run never reuses a
+non-empty directory: if the target already exists it becomes
+`runs/<timestamp>-2`, `-3`, and so on (`--resume` is the exception and
+continues the exact directory you pass):
 
 - `paper.md` - comparative research report; not a paper-by-paper abstract summary.
 - `design_brief.md` - compact, decision-first proposal (components, choices, hypotheses, experiment plan) for an implementing agent.
@@ -151,12 +156,12 @@ not proof that a citation semantically entails a claim.
 Settings are layered; the highest layer wins:
 
 ```text
-preset  <  user config  <  project trawl.toml  <  --config file  <  --task file  <  env vars  <  CLI flags
+preset  <  user config  <  project trawl.toml  <  --config file  <  --task file  <  CLI flags
 ```
 
 - Project config: `trawl.toml`, found by walking up from the current directory to the git root. Scaffold one with `trawl init`.
 - User config: `%APPDATA%\trawl\config.toml` (override with `TRAWL_USER_CONFIG`).
-- Env vars map to fields: `TRAWL_SOURCES`, `TRAWL_DEPTH`, `TRAWL_HANDOFF`, `TRAWL_AUDIENCE`, ... (lists are comma-separated).
+- Research settings are **not** read from environment variables; use config files or CLI flags. Only credentials (`TRAWL_LLM_*`), `TRAWL_USER_CONFIG`, and optional scout keys are environment-driven.
 - Secrets are **never** in config files: model credentials come from `TRAWL_LLM_BASE_URL` / `TRAWL_LLM_API_KEY`.
 - The CLI also loads a `.env` file from the working directory when present (useful for local development). Real environment variables always win, and a missing `.env` is ignored. Keep `.env` out of version control; it is already in `.gitignore`.
 
@@ -174,7 +179,7 @@ exclude_domains = []
 must_include = ["https://arxiv.org/abs/2406.09897"]
 
 [output]
-dir = "runs"
+# dir = "runs"   # optional output base; unset writes runs/<timestamp>
 handoff = true
 audience = "engineer"
 max_pages = 6

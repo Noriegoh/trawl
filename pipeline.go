@@ -66,6 +66,38 @@ func DefaultRunDir() string {
 	return filepath.Join("runs", stamp)
 }
 
+// UniqueRunDir returns base when it is missing or empty. Otherwise it returns
+// the first free sibling (base-2, base-3, ...) so a new run never overwrites
+// artifacts from an earlier one.
+func UniqueRunDir(base string) string {
+	if runDirAvailable(base) {
+		return base
+	}
+	for index := 2; index <= 1000; index++ {
+		candidate := fmt.Sprintf("%s-%d", base, index)
+		if runDirAvailable(candidate) {
+			return candidate
+		}
+	}
+	stamp := strings.ReplaceAll(strings.ReplaceAll(records.NowISO(), ":", ""), "-", "")
+	return base + "-" + stamp
+}
+
+func runDirAvailable(directory string) bool {
+	info, err := os.Stat(directory)
+	if err != nil {
+		return true
+	}
+	if !info.IsDir() {
+		return false
+	}
+	entries, err := os.ReadDir(directory)
+	if err != nil {
+		return false
+	}
+	return len(entries) == 0
+}
+
 // DefaultRunConfig returns the same defaults as the CLI for one output dir.
 func DefaultRunConfig(outputDir string) RunConfig {
 	return RunConfig{
@@ -82,6 +114,7 @@ func DefaultRunConfig(outputDir string) RunConfig {
 
 // RunResult is everything produced by a run.
 type RunResult struct {
+	OutputDir       string
 	Plan            records.ResearchPlan
 	Scout           *ScoutReport
 	Analysis        map[string]any
@@ -105,6 +138,7 @@ func Run(
 	client llm.Client,
 ) (RunResult, error) {
 	config = withRunDefaults(config)
+	config.OutputDir = UniqueRunDir(config.OutputDir)
 	if client == nil {
 		resolved, err := llm.GetClient(config.Model, config.Backend)
 		if err != nil {
@@ -433,6 +467,7 @@ func finalizeRun(
 	config.report(ProgressEvent{Stage: "done", Message: "Saved outputs to " + config.OutputDir})
 
 	return RunResult{
+		OutputDir:       config.OutputDir,
 		Plan:            state.Plan,
 		Scout:           state.Scout,
 		Analysis:        state.Analysis,

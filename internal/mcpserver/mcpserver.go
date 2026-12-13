@@ -137,7 +137,7 @@ type researchStartArgs struct {
 	Instruction    string   `json:"instruction,omitempty" jsonschema:"the research instruction (required unless task_file provides one)"`
 	TaskFile       string   `json:"task_file,omitempty" jsonschema:"agent task file (.json/.toml) with instruction, config, and plan"`
 	ConfigFile     string   `json:"config_file,omitempty" jsonschema:"explicit TOML config file layered over trawl.toml"`
-	Output         string   `json:"output,omitempty" jsonschema:"output directory; defaults to runs/<timestamp>"`
+	Output         string   `json:"output,omitempty" jsonschema:"output directory; defaults to a temp run directory"`
 	Sources        []string `json:"sources,omitempty" jsonschema:"scouts to enable: arxiv, wikipedia, semantic_scholar, github, web, pdf"`
 	PDFs           []string `json:"pdfs,omitempty" jsonschema:"local PDF files to ingest"`
 	Depth          int      `json:"depth,omitempty" jsonschema:"research rounds 1-5; more rounds dig into gaps"`
@@ -275,8 +275,11 @@ func resolveRun(args researchStartArgs) (string, trawl.RunConfig, error) {
 	}
 	outputDir := settings.Output
 	if outputDir == "" {
-		outputDir = trawl.DefaultRunDir()
+		// Agent-coordinated runs are usually read by the agent, not a human,
+		// so keep them out of the workspace by default.
+		outputDir = filepath.Join(os.TempDir(), "trawl", filepath.Base(trawl.DefaultRunDir()))
 	}
+	outputDir = trawl.UniqueRunDir(outputDir)
 	return instruction, trawl.RunConfig{
 		OutputDir:      outputDir,
 		Sources:        settings.Sources,

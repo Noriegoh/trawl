@@ -12,7 +12,7 @@ exclude_domains = []
 must_include = []
 
 [output]
-dir = "runs"
+# dir = "runs"   # optional output base; unset writes runs/<timestamp>
 handoff = true
 audience = "engineer"
 max_pages = 6

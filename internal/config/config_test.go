@@ -12,9 +12,6 @@ func isolate(t *testing.T) {
 	t.Helper()
 	t.Setenv("APPDATA", t.TempDir())
 	t.Setenv("TRAWL_USER_CONFIG", "")
-	for name := range envMap {
-		t.Setenv(name, "")
-	}
 }
 
 func TestDefaults(t *testing.T) {
@@ -38,8 +35,6 @@ func TestLayersPrecedence(t *testing.T) {
 	if err := os.WriteFile(explicit, []byte("depth = 3\nmax_per_source = 5\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("TRAWL_DEPTH", "4")
-
 	settings, err := Load(LoadOptions{
 		Preset:     "quick",
 		ConfigPath: explicit,
@@ -49,8 +44,8 @@ func TestLayersPrecedence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if settings.Depth != 4 {
-		t.Fatalf("env should outrank config files, got depth %d", settings.Depth)
+	if settings.Depth != 3 {
+		t.Fatalf("explicit config should outrank trawl.toml, got depth %d", settings.Depth)
 	}
 	if settings.MaxPerSource != 9 {
 		t.Fatalf("CLI should outrank everything, got %d", settings.MaxPerSource)
@@ -104,31 +99,23 @@ func TestTaskFileConfigLayer(t *testing.T) {
 	}
 }
 
-func TestEnvCoercion(t *testing.T) {
+func TestResearchSettingsIgnoreEnvironment(t *testing.T) {
 	isolate(t)
-	t.Setenv("TRAWL_SOURCES", "arxiv, wikipedia")
-	t.Setenv("TRAWL_HANDOFF", "false")
-	t.Setenv("TRAWL_MAX_PAPERS", "12")
+	t.Setenv("TRAWL_DEPTH", "4")
+	t.Setenv("TRAWL_SOURCES", "arxiv")
 
 	settings, err := Load(LoadOptions{Cwd: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(settings.Sources, ",") != "arxiv,wikipedia" {
-		t.Fatalf("unexpected sources: %#v", settings.Sources)
-	}
-	if settings.Handoff {
-		t.Fatal("handoff should be false")
-	}
-	if settings.MaxPapers != 12 {
-		t.Fatalf("unexpected max papers: %d", settings.MaxPapers)
+	if settings.Depth != 1 || len(settings.Sources) != len(AllSources) {
+		t.Fatalf("research settings should not come from env: %#v", settings)
 	}
 }
 
 func TestValidationRejectsOutOfRangeValues(t *testing.T) {
 	isolate(t)
-	t.Setenv("TRAWL_DEPTH", "9")
-	if _, err := Load(LoadOptions{Cwd: t.TempDir()}); err == nil ||
+	if _, err := Load(LoadOptions{Cwd: t.TempDir(), CLI: map[string]any{"depth": 9}}); err == nil ||
 		!strings.Contains(err.Error(), "depth must be between 1 and 5") {
 		t.Fatalf("unexpected error: %v", err)
 	}

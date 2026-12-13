@@ -542,3 +542,31 @@ func TestPlanJSONPreservesFieldOrder(t *testing.T) {
 		t.Fatalf("unexpected plan JSON:\n%s", text)
 	}
 }
+
+func TestUniqueRunDirAvoidsOverwritingRuns(t *testing.T) {
+	base := filepath.Join(t.TempDir(), "runs")
+	if got := UniqueRunDir(base); got != base {
+		t.Fatalf("missing dir should be used as-is, got %q", got)
+	}
+	if err := os.MkdirAll(base, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := UniqueRunDir(base); got != base {
+		t.Fatalf("empty dir should be reused, got %q", got)
+	}
+	if err := os.WriteFile(filepath.Join(base, "paper.md"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := UniqueRunDir(base); got != base+"-2" {
+		t.Fatalf("non-empty dir should shift to -2, got %q", got)
+	}
+	if err := os.MkdirAll(base+"-2", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(base+"-2", "paper.md"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := UniqueRunDir(base); got != base+"-3" {
+		t.Fatalf("second occupied sibling should shift to -3, got %q", got)
+	}
+}
