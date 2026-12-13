@@ -12,6 +12,10 @@ The point is anti-slop: the writer can only use what the evidence store
 contains. A verifier strips unknown citations and reports uncited claims
 and citations with weak lexical overlap (a warning heuristic, not semantic proof).
 
+![trawl demo](media/trawl-demo.gif)
+
+A longer 16:9 advert is available at [media/trawl-advert.mp4](media/trawl-advert.mp4).
+
 ## Pipeline
 
 ```mermaid
