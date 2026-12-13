@@ -73,6 +73,33 @@ func InstallBinary(binDir string) (string, bool, error) {
 	return target, true, nil
 }
 
+// PersonalSkillDir is the per-user Copilot skill directory for trawl.
+func PersonalSkillDir() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".copilot", "skills", "trawl"), nil
+}
+
+// InstallSkill writes SKILL.md into directory, skipping identical content.
+func InstallSkill(directory string, content []byte) (string, bool, error) {
+	if directory == "" {
+		return "", false, fmt.Errorf("no skill directory is available")
+	}
+	target := filepath.Join(directory, "SKILL.md")
+	if existing, err := os.ReadFile(target); err == nil && bytes.Equal(existing, content) {
+		return target, false, nil
+	}
+	if err := os.MkdirAll(directory, 0o755); err != nil {
+		return "", false, err
+	}
+	if err := os.WriteFile(target, content, 0o644); err != nil {
+		return "", false, err
+	}
+	return target, true, nil
+}
+
 // AgentBrowserPath reports the optional agent-browser CLI, if installed.
 func AgentBrowserPath() (string, error) {
 	return exec.LookPath("agent-browser")

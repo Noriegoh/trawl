@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	trawl "github.com/Noriegoh/trawl"
 	"github.com/Noriegoh/trawl/internal/config"
 	"github.com/Noriegoh/trawl/internal/setup"
 )
@@ -21,6 +22,8 @@ type setupFlags struct {
 	tavilyKey   string
 	githubToken string
 	s2Key       string
+	skill       string
+	skillDir    string
 	noCopy      bool
 }
 
@@ -51,6 +54,10 @@ func newSetupCommand() *cobra.Command {
 		"Optional GitHub token for higher rate limits.")
 	cmd.Flags().StringVar(&flags.s2Key, "s2-key", "",
 		"Optional Semantic Scholar API key.")
+	cmd.Flags().StringVar(&flags.skill, "skill", "prompt",
+		"Agent skill install: prompt, install, or skip.")
+	cmd.Flags().StringVar(&flags.skillDir, "skill-dir", "",
+		"Skill directory (default: ~/.copilot/skills/trawl).")
 	cmd.Flags().BoolVar(&flags.noCopy, "no-copy", false,
 		"Do not copy the binary to the install directory.")
 	return cmd
@@ -162,6 +169,38 @@ func runSetup(cmd *cobra.Command, flags *setupFlags) error {
 				fmt.Fprintln(out, "          "+command)
 			}
 		}
+	}
+
+	skillAction := flags.skill
+	if skillAction == "" || skillAction == "prompt" {
+		answer, ok := ask(in, out, "Install the trawl agent skill for Copilot? [Y/n]: ", "y")
+		if !ok || strings.EqualFold(answer, "n") || strings.EqualFold(answer, "no") {
+			skillAction = "skip"
+		} else {
+			skillAction = "install"
+		}
+	}
+	switch skillAction {
+	case "install":
+		directory := flags.skillDir
+		if directory == "" {
+			dir, err := setup.PersonalSkillDir()
+			if err != nil {
+				return err
+			}
+			directory = dir
+		}
+		target, changed, err := setup.InstallSkill(directory, []byte(trawl.SkillMarkdown))
+		if err != nil {
+			fmt.Fprintf(out, "skill   : %v\n", err)
+		} else if changed {
+			fmt.Fprintf(out, "skill   : installed %s\n", target)
+		} else {
+			fmt.Fprintf(out, "skill   : up to date at %s\n", target)
+		}
+	case "skip":
+	default:
+		return fmt.Errorf("--skill must be prompt, install, or skip")
 	}
 
 	fmt.Fprintln(out)

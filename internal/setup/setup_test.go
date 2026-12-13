@@ -66,6 +66,28 @@ func TestInstallBinaryIsIdempotent(t *testing.T) {
 	}
 }
 
+func TestInstallSkillIsIdempotent(t *testing.T) {
+	directory := filepath.Join(t.TempDir(), "skills", "trawl")
+	content := []byte("---\nname: trawl\n---\ninstructions\n")
+	target, changed, err := InstallSkill(directory, content)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !changed {
+		t.Fatal("first install should write the skill")
+	}
+	if data, err := os.ReadFile(target); err != nil || string(data) != string(content) {
+		t.Fatalf("unexpected skill content: %q %v", data, err)
+	}
+	again, changedAgain, err := InstallSkill(directory, content)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changedAgain || again != target {
+		t.Fatalf("second install should be a no-op: %q %v", again, changedAgain)
+	}
+}
+
 func TestAddToPathUnixAppendsOnce(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("unix shell profiles only")

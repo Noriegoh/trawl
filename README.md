@@ -53,9 +53,9 @@ it to your PATH, and saves the model API URL and key to a user-scoped `.env`
 (`%APPDATA%\trawl\.env` on Windows, `$XDG_CONFIG_HOME/trawl/.env` elsewhere).
 It also accepts the optional scout credentials (`TAVILY_API_KEY`,
 `GITHUB_TOKEN`, `S2_API_KEY`), keeping any saved value when you leave a prompt
-blank, and offers install instructions when the optional `agent-browser` CLI
-is missing. Re-run it any time to change the URL or a key, or use flags for
-unattended installs:
+blank, offers install instructions when the optional `agent-browser` CLI is
+missing, and installs the agent skill for Copilot. Re-run it any time to
+change the URL or a key, or use flags for unattended installs:
 
 ```powershell
 trawl setup --path user --base-url https://api.subq.ai/v1/ --api-key $env:TRAWL_LLM_API_KEY
@@ -114,9 +114,18 @@ plus optional `task_file` and `config_file` inputs. Agent-coordinated runs
 default to a temp directory (reported back as `output_dir`) instead of the
 workspace; pass `output` when a human should keep the artifacts.
 
-A ready-to-use agent skill lives at [skills/trawl/SKILL.md](skills/trawl/SKILL.md):
-it explains when to call trawl and which output files to read (and which to
-ignore).
+A ready-to-use agent skill lives at
+[agent-plugin/skills/trawl/SKILL.md](agent-plugin/skills/trawl/SKILL.md): it
+explains when to call trawl and which output files to read (and which to
+ignore). `trawl setup` installs it for Copilot into
+`~/.copilot/skills/trawl/` (skip with `--skill skip`, or target another
+directory with `--skill-dir`), and release archives include `SKILL.md` for
+manual use with other agent harnesses (`.claude/skills/`, `.agents/skills/`).
+
+The skill and the MCP server are also packaged as an Agent Plugins 1.0 plugin
+in [agent-plugin/](agent-plugin/): `plugin.json`
+plus `mcp.json` (launches `trawl mcp`) and the skill. Install it from a plugin
+marketplace, or point your agent host at that directory.
 
 ## Use
 

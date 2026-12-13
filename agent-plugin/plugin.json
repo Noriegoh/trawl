@@ -1,0 +1,19 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "trawl",
+  "description": "Grounded AI research: scout sources, analyze papers, and write a citable proposal with an implementation brief.",
+  "version": "0.1.0",
+  "author": {
+    "name": "Noriegoh"
+  },
+  "homepage": "https://github.com/Noriegoh/trawl",
+  "repository": "https://github.com/Noriegoh/trawl",
+  "license": "MIT",
+  "keywords": [
+    "research",
+    "mcp",
+    "agent",
+    "evidence",
+    "papers"
+  ]
+}

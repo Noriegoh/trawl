@@ -1,0 +1,10 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "trawl": {
+      "type": "stdio",
+      "command": "trawl",
+      "args": ["mcp"]
+    }
+  }
+}

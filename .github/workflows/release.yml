@@ -38,7 +38,8 @@ jobs:
             -ldflags "-s -w -X github.com/Noriegoh/trawl/internal/cli.Version=${version}" \
             -o "dist/trawl${{ matrix.ext }}" ./cmd/trawl
           archive="trawl_${version}_${{ matrix.goos }}_${{ matrix.goarch }}.zip"
-          zip -j "dist/${archive}" "dist/trawl${{ matrix.ext }}" README.md LICENSE
+          zip -j "dist/${archive}" "dist/trawl${{ matrix.ext }}" README.md LICENSE \
+            agent-plugin/skills/trawl/SKILL.md
       - uses: actions/upload-artifact@v4
         with:
           name: trawl-${{ matrix.goos }}-${{ matrix.goarch }}
