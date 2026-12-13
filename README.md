@@ -30,38 +30,38 @@ flowchart LR
 
 ## Install
 
-Prebuilt binaries for Windows, Linux and macOS
-(amd64 and arm64) are attached to each
-[GitHub release](https://github.com/Noriegoh/trawl/releases); unzip and put
-`trawl` on your `PATH`.
+Prebuilt binaries for Windows, Linux and macOS (amd64 and arm64) are attached
+to each [GitHub release](https://github.com/Noriegoh/trawl/releases). Unzip the
+archive for your platform and run the setup wizard once:
 
-Alternatively install or build from source (Requires Go 1.25+.)
+```powershell
+.\trawl.exe setup      # ./trawl setup on Linux/macOS
+```
+
+Alternatively install or build from source (requires Go 1.25+):
 
 ```powershell
 go install github.com/Noriegoh/trawl/cmd/trawl@latest
 # or, from a checkout:
 go build -o trawl.exe ./cmd/trawl
-trawl --version
-```
-
-Then run the setup wizard (safe to re-run to change the URL or key):
-
-```powershell
-trawl setup
+.\trawl.exe setup
 ```
 
 `trawl setup` copies the binary to a user bin directory
 (`%LOCALAPPDATA%\trawl\bin` on Windows, `~/.local/bin` elsewhere), offers to add
 it to your PATH, and saves the model API URL and key to a user-scoped `.env`
-(`%APPDATA%\trawl\.env` on Windows, `$XDG_CONFIG_HOME/trawl/.env` elsewhere,
-override with `TRAWL_USER_CONFIG`). It also accepts the optional scout
-credentials (`TAVILY_API_KEY`, `GITHUB_TOKEN`, `S2_API_KEY`), keeping any
-saved value when you leave a prompt blank, and offers install instructions
-when the optional `agent-browser` CLI is missing. Use flags for unattended installs:
+(`%APPDATA%\trawl\.env` on Windows, `$XDG_CONFIG_HOME/trawl/.env` elsewhere).
+It also accepts the optional scout credentials (`TAVILY_API_KEY`,
+`GITHUB_TOKEN`, `S2_API_KEY`), keeping any saved value when you leave a prompt
+blank, and offers install instructions when the optional `agent-browser` CLI
+is missing. Re-run it any time to change the URL or a key, or use flags for
+unattended installs:
 
 ```powershell
 trawl setup --path user --base-url https://api.subq.ai/v1/ --api-key $env:TRAWL_LLM_API_KEY
 ```
+
+After setup, `trawl --version` works from a new shell.
 
 Or run it directly during development:
 
@@ -176,18 +176,17 @@ not proof that a citation semantically entails a claim.
 Settings are layered; the highest layer wins:
 
 ```text
-preset  <  user config  <  project trawl.toml  <  --config file  <  --task file  <  CLI flags
+preset  <  project trawl.toml  <  --config file  <  --task file  <  CLI flags
 ```
 
 - Project config: `trawl.toml`, found by walking up from the current directory to the git root. Scaffold one with `trawl init`.
-- User config: `%APPDATA%\trawl\config.toml` (override with `TRAWL_USER_CONFIG`).
-- Research settings are **not** read from environment variables; use config files or CLI flags. Only credentials (`TRAWL_LLM_*`), `TRAWL_USER_CONFIG`, and optional scout keys are environment-driven.
+- Research settings are **not** read from environment variables; use config files or CLI flags. Only credentials (`TRAWL_LLM_*`) and optional scout keys are environment-driven.
 - Secrets are **never** in config files: model credentials come from `TRAWL_LLM_BASE_URL` / `TRAWL_LLM_API_KEY`, typically saved by `trawl setup` in the user-scoped `.env`.
 - The CLI loads a `.env` from the working directory first, then the user-scoped one. Real environment variables always win, and a missing `.env` is ignored. Keep project `.env` files out of version control; they are already in `.gitignore`.
 
 ```toml
 [research]
-sources = ["arxiv", "wikipedia", "semantic_scholar", "github", "pdf"]
+sources = ["arxiv", "wikipedia", "semantic_scholar", "github", "web"]
 depth = 1
 max_per_source = 3
 

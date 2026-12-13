@@ -138,7 +138,7 @@ type researchStartArgs struct {
 	TaskFile       string   `json:"task_file,omitempty" jsonschema:"agent task file (.json/.toml) with instruction, config, and plan"`
 	ConfigFile     string   `json:"config_file,omitempty" jsonschema:"explicit TOML config file layered over trawl.toml"`
 	Output         string   `json:"output,omitempty" jsonschema:"output directory; defaults to a temp run directory"`
-	Sources        []string `json:"sources,omitempty" jsonschema:"scouts to enable: arxiv, wikipedia, semantic_scholar, github, web, pdf"`
+	Sources        []string `json:"sources,omitempty" jsonschema:"scouts to enable: arxiv, wikipedia, semantic_scholar, github, web (local PDFs go in pdfs)"`
 	PDFs           []string `json:"pdfs,omitempty" jsonschema:"local PDF files to ingest"`
 	Depth          int      `json:"depth,omitempty" jsonschema:"research rounds 1-5; more rounds dig into gaps"`
 	Preset         string   `json:"preset,omitempty" jsonschema:"quick, survey, or deep"`

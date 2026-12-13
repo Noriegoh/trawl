@@ -1,9 +1,8 @@
 // Package config provides layered configuration for research runs.
 //
 // Precedence (highest wins): CLI flags > --config file > task file > project
-// trawl.toml > user config > presets > built-in defaults. Secrets are never
-// stored in config files; model credentials come from environment variables
-// only.
+// trawl.toml > presets > built-in defaults. Secrets are never stored in config
+// files; model credentials come from the environment or the user-scoped .env.
 package config
 
 import (
@@ -22,10 +21,7 @@ import (
 // AllSources are the built-in scouts.
 var AllSources = []string{"arxiv", "wikipedia", "semantic_scholar", "github", "web"}
 
-const (
-	UserConfigName    = "config.toml"
-	ProjectConfigName = "trawl.toml"
-)
+const ProjectConfigName = "trawl.toml"
 
 // Settings is the merged configuration for one run.
 type Settings struct {
@@ -98,13 +94,6 @@ func Load(opts LoadOptions) (Settings, error) {
 		}
 		layers = append(layers, preset)
 	}
-	if userConfig := UserConfigPath(); userConfig != "" && fileExists(userConfig) {
-		layer, err := readTOML(userConfig)
-		if err != nil {
-			return Settings{}, err
-		}
-		layers = append(layers, layer)
-	}
 	if project := FindProjectConfig(cwd); project != "" {
 		layer, err := readTOML(project)
 		if err != nil {
@@ -167,8 +156,13 @@ func Load(opts LoadOptions) (Settings, error) {
 // Validate rejects out-of-range or unknown settings.
 func Validate(s *Settings) error {
 	for _, source := range s.Sources {
-		if source != "pdf" && !contains(AllSources, source) {
-			return fmt.Errorf("unknown source(s) [%s]; choose from %v or 'pdf'", source, AllSources)
+		if !contains(AllSources, source) {
+			if source == "pdf" {
+				return fmt.Errorf(
+					"pdf is not a scout; pass PDF files with pdfs/PDFPaths (CLI: --pdf)",
+				)
+			}
+			return fmt.Errorf("unknown source(s) [%s]; choose from %v", source, AllSources)
 		}
 	}
 	if s.Depth < 1 || s.Depth > 5 {
@@ -228,7 +222,7 @@ func Describe(s Settings) string {
 func ExampleConfig() string {
 	return `# trawl.toml - project research configuration
 [research]
-sources = ["arxiv", "wikipedia", "semantic_scholar", "github", "pdf"]
+sources = ["arxiv", "wikipedia", "semantic_scholar", "github", "web"]
 depth = 1
 max_per_source = 3
 
@@ -354,30 +348,14 @@ func TaskPlan(path string) ([]map[string]any, error) {
 	return plan, nil
 }
 
-// UserConfigPath resolves the per-user config file, if any.
-func UserConfigPath() string {
-	if override := os.Getenv("TRAWL_USER_CONFIG"); override != "" {
-		return override
-	}
-	if base := os.Getenv("APPDATA"); base != "" {
-		return filepath.Join(base, "trawl", UserConfigName)
-	}
-	return ""
-}
-
 // UserEnvPath is the user-scoped .env that holds model credentials written by
-// `trawl setup`. It sits next to the user config.
+// `trawl setup` and read by the CLI.
 func UserEnvPath() string {
-	if override := os.Getenv("TRAWL_USER_CONFIG"); override != "" {
-		return filepath.Join(filepath.Dir(override), ".env")
+	base, err := os.UserConfigDir()
+	if err != nil {
+		return ""
 	}
-	if base := os.Getenv("APPDATA"); base != "" {
-		return filepath.Join(base, "trawl", ".env")
-	}
-	if base, err := os.UserConfigDir(); err == nil {
-		return filepath.Join(base, "trawl", ".env")
-	}
-	return ""
+	return filepath.Join(base, "trawl", ".env")
 }
 
 // FindProjectConfig walks up from start to the git root looking for trawl.toml.

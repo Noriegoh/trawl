@@ -11,7 +11,6 @@ import (
 func isolate(t *testing.T) {
 	t.Helper()
 	t.Setenv("APPDATA", t.TempDir())
-	t.Setenv("TRAWL_USER_CONFIG", "")
 }
 
 func TestDefaults(t *testing.T) {
@@ -117,6 +116,16 @@ func TestValidationRejectsOutOfRangeValues(t *testing.T) {
 	isolate(t)
 	if _, err := Load(LoadOptions{Cwd: t.TempDir(), CLI: map[string]any{"depth": 9}}); err == nil ||
 		!strings.Contains(err.Error(), "depth must be between 1 and 5") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestPDFIsNotAScoutSource(t *testing.T) {
+	isolate(t)
+	_, err := Load(LoadOptions{
+		Cwd: t.TempDir(), CLI: map[string]any{"sources": []string{"pdf"}},
+	})
+	if err == nil || !strings.Contains(err.Error(), "pdf is not a scout") {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }

@@ -1,6 +1,6 @@
 # trawl.toml - project research configuration
 [research]
-sources = ["arxiv", "wikipedia", "semantic_scholar", "github", "pdf"]
+sources = ["arxiv", "wikipedia", "semantic_scholar", "github", "web"]
 depth = 1
 max_per_source = 3
 

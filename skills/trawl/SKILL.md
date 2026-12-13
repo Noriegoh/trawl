@@ -39,6 +39,31 @@ CLI fallback:
 trawl research "..." -o runs/topic --preset survey
 ```
 
+## Task and config files
+
+Both the MCP tool and the CLI accept them; prefer them over long argument lists.
+
+- `task_file` (CLI `--task`): a `.json` or `.toml` file with `instruction`,
+  an optional `config` object, and an optional `plan` list. Use it for batch or
+  automated runs, or when a plan was already reviewed: a `plan` entry
+  `[{"id":"Q1","question":"..."}]` skips the planner and runs those
+  sub-questions as given.
+- `config_file` (CLI `--config`): an explicit TOML settings file. Use it to pin
+  an experiment's settings instead of repeating every argument.
+
+```json
+{
+  "instruction": "how does rope scaling affect long-context retrieval",
+  "config": {"sources": ["arxiv", "semantic_scholar"], "depth": 3},
+  "plan": [{"id": "Q1", "question": "rope scaling factors"}]
+}
+```
+
+Layer order, lowest to highest: `preset` < project `trawl.toml` <
+`config_file` < `task_file` config < direct arguments (`trawl_research_start`
+fields or CLI flags). Credentials are never read from these files; they come
+from the environment or the user `.env`.
+
 ## Reading the outputs
 
 Read in this order:
