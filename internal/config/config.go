@@ -365,6 +365,21 @@ func UserConfigPath() string {
 	return ""
 }
 
+// UserEnvPath is the user-scoped .env that holds model credentials written by
+// `trawl setup`. It sits next to the user config.
+func UserEnvPath() string {
+	if override := os.Getenv("TRAWL_USER_CONFIG"); override != "" {
+		return filepath.Join(filepath.Dir(override), ".env")
+	}
+	if base := os.Getenv("APPDATA"); base != "" {
+		return filepath.Join(base, "trawl", ".env")
+	}
+	if base, err := os.UserConfigDir(); err == nil {
+		return filepath.Join(base, "trawl", ".env")
+	}
+	return ""
+}
+
 // FindProjectConfig walks up from start to the git root looking for trawl.toml.
 func FindProjectConfig(start string) string {
 	current := abs(start)

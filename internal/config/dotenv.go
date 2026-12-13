@@ -7,6 +7,32 @@ import (
 	"strings"
 )
 
+// ReadDotEnv parses KEY=VALUE pairs from path without touching the
+// environment. A missing file returns an empty map.
+func ReadDotEnv(path string) (map[string]string, error) {
+	values := map[string]string{}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return values, nil
+		}
+		return nil, err
+	}
+	for _, raw := range strings.Split(strings.TrimPrefix(string(data), "\ufeff"), "\n") {
+		key, value, ok := parseDotEnvLine(raw)
+		if ok {
+			values[key] = value
+		}
+	}
+	return values, nil
+}
+
+// QuoteDotEnvValue renders value as a double-quoted dotenv value.
+func QuoteDotEnvValue(value string) string {
+	replacer := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`, "\r", `\r`, "\t", `\t`)
+	return `"` + replacer.Replace(value) + `"`
+}
+
 // LoadDotEnv reads KEY=VALUE pairs from path and sets each one that is not
 // already present in the environment, so real environment variables always
 // win. A missing file is not an error. Supported syntax: blank lines, #

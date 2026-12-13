@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -34,12 +35,20 @@ func New() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true, // main prints the error once
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
-			// Load .env once for every command; real environment variables win.
-			return config.LoadDotEnv(".env")
+			// Load .env once for every command; real environment variables win,
+			// and a project .env outranks the user-scoped one written by setup.
+			if err := config.LoadDotEnv(".env"); err != nil {
+				return err
+			}
+			if path := config.UserEnvPath(); path != "" {
+				return config.LoadDotEnv(path)
+			}
+			return nil
 		},
 	}
 	root.AddCommand(newResearchCommand(), newDoctorCommand(), newInitCommand(),
-		newScoutsCommand(), newHandoffCommand(), newMCPCommand(), newAdoptionCommand())
+		newScoutsCommand(), newHandoffCommand(), newMCPCommand(), newAdoptionCommand(),
+		newSetupCommand())
 	return root
 }
 
@@ -618,23 +627,27 @@ func newDoctorCommand() *cobra.Command {
 		Use:   "doctor",
 		Short: "Show the resolved model backend, config and optional dependencies",
 		Run: func(cmd *cobra.Command, args []string) {
-			settings, err := config.Load(config.LoadOptions{})
-			if err != nil {
-				fmt.Printf("config error: %v\n", err)
-			} else {
-				fmt.Println(config.Describe(settings))
-			}
-			model, backend := "", "auto"
-			if err == nil {
-				model, backend = settings.Model, settings.Backend
-			}
-			client, clientErr := llm.GetClient(model, backend)
-			if clientErr != nil {
-				fmt.Printf("model backend: unavailable - %v\n", clientErr)
-			} else {
-				fmt.Printf("model backend: %s (%s)\n", client.Model(), clientType(client))
-			}
-			fmt.Println("pdf: available (github.com/ledongthuc/pdf)")
+			runDoctor(cmd.OutOrStdout())
 		},
 	}
+}
+
+func runDoctor(out io.Writer) {
+	settings, err := config.Load(config.LoadOptions{})
+	if err != nil {
+		fmt.Fprintf(out, "config error: %v\n", err)
+	} else {
+		fmt.Fprintln(out, config.Describe(settings))
+	}
+	model, backend := "", "auto"
+	if err == nil {
+		model, backend = settings.Model, settings.Backend
+	}
+	client, clientErr := llm.GetClient(model, backend)
+	if clientErr != nil {
+		fmt.Fprintf(out, "model backend: unavailable - %v\n", clientErr)
+	} else {
+		fmt.Fprintf(out, "model backend: %s (%s)\n", client.Model(), clientType(client))
+	}
+	fmt.Fprintln(out, "pdf: available (github.com/ledongthuc/pdf)")
 }

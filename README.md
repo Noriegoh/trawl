@@ -43,6 +43,22 @@ go build -o trawl.exe ./cmd/trawl
 trawl --version
 ```
 
+Then run the setup wizard (safe to re-run to change the URL or key):
+
+```powershell
+trawl setup
+```
+
+`trawl setup` copies the binary to a user bin directory
+(`%LOCALAPPDATA%\trawl\bin` on Windows, `~/.local/bin` elsewhere), offers to add
+it to your PATH, and saves the model API URL and key to a user-scoped `.env`
+(`%APPDATA%\trawl\.env` on Windows, `$XDG_CONFIG_HOME/trawl/.env` elsewhere,
+override with `TRAWL_USER_CONFIG`). Use flags for unattended installs:
+
+```powershell
+trawl setup --path user --base-url https://api.subq.ai/v1/ --api-key $env:TRAWL_LLM_API_KEY
+```
+
 Or run it directly during development:
 
 ```powershell
@@ -162,8 +178,8 @@ preset  <  user config  <  project trawl.toml  <  --config file  <  --task file 
 - Project config: `trawl.toml`, found by walking up from the current directory to the git root. Scaffold one with `trawl init`.
 - User config: `%APPDATA%\trawl\config.toml` (override with `TRAWL_USER_CONFIG`).
 - Research settings are **not** read from environment variables; use config files or CLI flags. Only credentials (`TRAWL_LLM_*`), `TRAWL_USER_CONFIG`, and optional scout keys are environment-driven.
-- Secrets are **never** in config files: model credentials come from `TRAWL_LLM_BASE_URL` / `TRAWL_LLM_API_KEY`.
-- The CLI also loads a `.env` file from the working directory when present (useful for local development). Real environment variables always win, and a missing `.env` is ignored. Keep `.env` out of version control; it is already in `.gitignore`.
+- Secrets are **never** in config files: model credentials come from `TRAWL_LLM_BASE_URL` / `TRAWL_LLM_API_KEY`, typically saved by `trawl setup` in the user-scoped `.env`.
+- The CLI loads a `.env` from the working directory first, then the user-scoped one. Real environment variables always win, and a missing `.env` is ignored. Keep project `.env` files out of version control; they are already in `.gitignore`.
 
 ```toml
 [research]

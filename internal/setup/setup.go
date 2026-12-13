@@ -1,0 +1,86 @@
+// Package setup installs trawl for the current user: it copies the binary to
+// a user bin directory, optionally adds that directory to PATH, and stores
+// model credentials in a user-scoped .env.
+package setup
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+
+	"github.com/Noriegoh/trawl/internal/config"
+)
+
+// PATH options accepted by the CLI.
+const (
+	PathUser = "user"
+	PathSkip = "skip"
+)
+
+// UserBinDir is the per-user install location for the trawl binary.
+func UserBinDir() (string, error) {
+	if runtime.GOOS == "windows" {
+		if local := os.Getenv("LOCALAPPDATA"); local != "" {
+			return filepath.Join(local, "trawl", "bin"), nil
+		}
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".local", "bin"), nil
+}
+
+// InstallBinary copies the running executable into binDir. It returns the
+// installed path and whether a copy happened (false when already installed).
+func InstallBinary(binDir string) (string, bool, error) {
+	executable, err := os.Executable()
+	if err != nil {
+		return "", false, err
+	}
+	executable, err = filepath.Abs(executable)
+	if err != nil {
+		return "", false, err
+	}
+	target := filepath.Join(binDir, filepath.Base(executable))
+	if source, err := os.Stat(executable); err == nil {
+		if existing, err := os.Stat(target); err == nil && os.SameFile(source, existing) {
+			return target, false, nil
+		}
+	}
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		return "", false, err
+	}
+	data, err := os.ReadFile(executable)
+	if err != nil {
+		return "", false, err
+	}
+	if existing, err := os.ReadFile(target); err == nil && bytes.Equal(existing, data) {
+		return target, false, nil
+	}
+	if err := os.WriteFile(target, data, 0o755); err != nil {
+		return "", false, fmt.Errorf("copy binary to %s: %w", target, err)
+	}
+	if runtime.GOOS != "windows" {
+		if err := os.Chmod(target, 0o755); err != nil {
+			return "", false, err
+		}
+	}
+	return target, true, nil
+}
+
+// WriteEnvFile stores model credentials with owner-only permissions.
+func WriteEnvFile(path, baseURL, apiKey string) error {
+	if path == "" {
+		return fmt.Errorf("no user config directory is available")
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	content := "# trawl model credentials (written by `trawl setup`)\n" +
+		"TRAWL_LLM_BASE_URL=" + config.QuoteDotEnvValue(baseURL) + "\n" +
+		"TRAWL_LLM_API_KEY=" + config.QuoteDotEnvValue(apiKey) + "\n"
+	return os.WriteFile(path, []byte(content), 0o600)
+}
